@@ -1,0 +1,67 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:18
+    container_name: sipaa_postgres
+    # Puerto mapeado a 5433 para evitar conflicto con PostgreSQL local (5432)
+    ports:
+      - "5433:5432"
+    environment:
+      POSTGRES_DB: sipaa
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: password
+      # Configuraciones adicionales recomendadas
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C"
+      TZ: "America/Mexico_City" # Ajusta tu zona horaria
+    # Health check para verificar que PostgreSQL esté listo
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U postgres" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    volumes:
+      - postgres_data:/var/lib/postgresql
+      # Opcional: Configuración personalizada
+      # - ./postgres.conf:/etc/postgresql/postgresql.conf:ro
+    networks:
+      - sipaa-network
+    # Reinicio automático a menos que se detenga manualmente
+    restart: unless-stopped
+    # Configuraciones de recursos (opcional)
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+        reservations:
+          memory: 512M
+
+  pgadmin:
+    image: dpage/pgadmin4
+    container_name: sipaa_pgadmin
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@admin.com
+      PGADMIN_DEFAULT_PASSWORD: root
+      # Configuración adicional
+      PGADMIN_CONFIG_SERVER_MODE: "False"
+      PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: "False"
+    ports:
+      - "5050:80"
+    depends_on:
+      postgres:
+        condition: service_healthy # Espera a que PostgreSQL esté saludable
+    volumes:
+      # Persistencia de datos de pgAdmin
+      - pgadmin_data:/var/lib/pgadmin
+    networks:
+      - sipaa-network
+    restart: unless-stopped
+
+networks:
+  sipaa-network:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  pgadmin_data:
