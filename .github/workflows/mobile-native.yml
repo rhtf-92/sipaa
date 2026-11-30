@@ -100,7 +100,15 @@ jobs:
           if ! emulator -accel-check; then
             acceleration=off
           fi
-          echo no | avdmanager create avd -n sipaa-ci -k 'system-images;android-36;google_apis;x86_64'
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/sipaa-avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          avd_dir="$ANDROID_AVD_HOME/sipaa-ci.avd"
+          echo no | avdmanager create avd -n sipaa-ci -p "$avd_dir" -k 'system-images;android-36;google_apis;x86_64'
+          test -s "$avd_dir/config.ini"
+          if [ ! -s "$ANDROID_AVD_HOME/sipaa-ci.ini" ]; then
+            printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-36\n' "$avd_dir" > "$ANDROID_AVD_HOME/sipaa-ci.ini"
+          fi
+          emulator -list-avds | grep -qx sipaa-ci
           adb start-server
           emulator -avd sipaa-ci -port 5554 -accel "$acceleration" -gpu swiftshader \
             -no-window -no-audio -no-boot-anim -no-snapshot > /tmp/sipaa-emulator.log 2>&1 &
