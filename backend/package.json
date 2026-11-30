@@ -1,5 +1,7 @@
 {
     "$schema": "https://www.schemastore.org/package.json",
+    "name": "sipaa-backend-assets",
+    "version": "1.0.0",
     "private": true,
     "type": "module",
     "scripts": {

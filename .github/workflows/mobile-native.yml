@@ -43,15 +43,46 @@ jobs:
           npm ci
           npm run typecheck
           npm exec -- expo prebuild --platform "${{ matrix.platform }}" --no-install
-      - name: Android APK for simulator
+      - name: Install Java 21 toolchain
+        id: java21
+        if: matrix.platform == 'android'
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Java 17 for Gradle
+        if: matrix.platform == 'android'
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install official Android SDK command-line tools
         if: matrix.platform == 'android'
         run: |
+          sdk="$RUNNER_TEMP/sipaa-android-sdk"
+          archive="$RUNNER_TEMP/sipaa-android-tools.zip"
+          curl --fail --show-error --silent --location --retry 2 --max-time 120 \
+            https://dl.google.com/android/repository/commandlinetools-linux-16111833_latest.zip -o "$archive"
+          printf '%s  %s\n' '0877a1d048fe4a24efe2eff536ca4223f7adeb58648bb81909d33c446918cfa8' "$archive" |
+            sha256sum -c
+          mkdir -p "$sdk/cmdline-tools"
+          unzip -q "$archive" -d "$sdk/extracted"
+          mv "$sdk/extracted/cmdline-tools" "$sdk/cmdline-tools/23.0"
+          rmdir "$sdk/extracted"
+          rm "$archive"
+          printf 'ANDROID_HOME=%s\nANDROID_SDK_ROOT=%s\n' "$sdk" "$sdk" >> "$GITHUB_ENV"
+          printf '%s\n' "$sdk/cmdline-tools/23.0/bin" "$sdk/platform-tools" "$sdk/emulator" >> "$GITHUB_PATH"
+      - name: Android APK for simulator
+        if: matrix.platform == 'android'
+        env:
+          SIPAA_JAVA_21: ${{ steps.java21.outputs.path }}
+        run: |
           sdkmanager --licenses < <(yes) >/dev/null
-          sdkmanager 'platforms;android-37.0' 'build-tools;37.0.0' 'ndk;27.1.12297006' emulator 'system-images;android-36;google_apis;x86_64'
+          sdkmanager 'platforms;android-37.0' 'build-tools;37.0.0' 'ndk;27.1.12297006' platform-tools emulator 'system-images;android-36;google_apis;x86_64'
           cd android
           for attempt in 1 2 3; do
             if ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=x86_64 \
-              -Porg.gradle.java.installations.paths="$JAVA_HOME_17_X64,$JAVA_HOME" 2>&1 | tee /tmp/sipaa-gradle.log; then
+              -Porg.gradle.java.installations.paths="$JAVA_HOME,$SIPAA_JAVA_21" 2>&1 | tee /tmp/sipaa-gradle.log; then
               break
             fi
             if [ "$attempt" = 3 ] || ! grep -E 'dl\.google\.com/.*/maven2.*(503|Service Unavailable)' /tmp/sipaa-gradle.log; then

@@ -118,6 +118,7 @@ jobs:
         uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8 # v0.36.0
         with:
           scan-type: fs
+          version: v0.76.2
           scan-ref: .
           scanners: secret
           exit-code: "1"
@@ -125,6 +126,7 @@ jobs:
         uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8 # v0.36.0
         with:
           image-ref: sipaa-${{ matrix.component }}:ci
+          version: v0.76.2
           scanners: vuln
           severity: HIGH,CRITICAL
           exit-code: "1"
@@ -133,6 +135,7 @@ jobs:
         uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8 # v0.36.0
         with:
           image-ref: sipaa-${{ matrix.component }}:ci
+          version: v0.76.2
           format: cyclonedx
           output: sipaa-${{ matrix.component }}.cdx.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
