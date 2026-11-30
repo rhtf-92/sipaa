@@ -17,6 +17,10 @@ class InstitucionSeeder extends Seeder
      */
     public function run(): void
     {
+        if (!app()->environment('local', 'testing')) {
+            throw new \LogicException('Este seeder contiene datos de demostración.');
+        }
+
         // Crear Sedes
         $sedeCentral = Sede::create([
             'nombre' => 'Sede Central',

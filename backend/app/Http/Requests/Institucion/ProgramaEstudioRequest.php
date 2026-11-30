@@ -13,7 +13,7 @@ class ProgramaEstudioRequest extends FormRequest
 
     public function rules(): array
     {
-        $programaId = $this->route('programa');
+        $programaId = $this->route('programa')?->getKey();
 
         return [
             'nombre' => 'required|string|max:255',

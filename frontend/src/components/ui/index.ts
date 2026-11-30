@@ -8,7 +8,8 @@ export { Badge } from './Badge';
 export { Modal } from './Modal';
 export { ErrorBoundary } from './ErrorBoundary';
 export { PageLoader, TableLoader, CardLoader } from './Loaders';
-export { ToastProvider, useToast } from './Toast';
+export { ToastProvider } from './Toast';
+export { useToast } from './toastContext';
 export { StatCard, StatGrid } from './StatCard';
 
 

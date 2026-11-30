@@ -26,31 +26,31 @@ class ReporteMatriculaController extends Controller
             $query->where('periodo_lectivo_id', $periodoId);
         }
 
-        $matriculas = $query->get();
+        $states = (clone $query)->groupBy('estado')->selectRaw('estado, COUNT(*) AS total')->pluck('total', 'estado');
+        $types = (clone $query)->groupBy('tipo')->selectRaw('tipo, COUNT(*) AS total')->pluck('total', 'tipo');
+        $conditions = (clone $query)->groupBy('condicion')->selectRaw('condicion, COUNT(*) AS total')->pluck('total', 'condicion');
 
-        return response()->json([
-            'data' => [
-                'total_matriculas' => $matriculas->count(),
-                'por_estado' => [
-                    'matriculados' => $matriculas->where('estado', 'Matriculado')->count(),
-                    'pendientes' => $matriculas->where('estado', 'Pendiente')->count(),
-                    'anulados' => $matriculas->where('estado', 'Anulado')->count(),
-                    'reservados' => $matriculas->where('estado', 'Reservado')->count(),
-                ],
-                'por_tipo' => [
-                    'regular' => $matriculas->where('tipo', 'Regular')->count(),
-                    'extemporanea' => $matriculas->where('tipo', 'Extemporanea')->count(),
-                    'reingreso' => $matriculas->where('tipo', 'Reingreso')->count(),
-                    'traslado' => $matriculas->where('tipo', 'Traslado')->count(),
-                ],
-                'por_condicion' => [
-                    'nuevos' => $matriculas->where('condicion', 'Nuevo')->count(),
-                    'promovidos' => $matriculas->where('condicion', 'Promovido')->count(),
-                    'repitentes' => $matriculas->where('condicion', 'Repitente')->count(),
-                    'reingresantes' => $matriculas->where('condicion', 'Reingresante')->count(),
-                ],
+        return response()->json(['data' => [
+            'total_matriculas' => $states->sum(),
+            'por_estado' => [
+                'matriculados' => $states['Matriculado'] ?? 0,
+                'pendientes' => $states['Pendiente'] ?? 0,
+                'anulados' => $states['Anulado'] ?? 0,
+                'reservados' => $states['Reservado'] ?? 0,
             ],
-        ]);
+            'por_tipo' => [
+                'regular' => $types['Regular'] ?? 0,
+                'extemporanea' => $types['Extemporanea'] ?? 0,
+                'reingreso' => $types['Reingreso'] ?? 0,
+                'traslado' => $types['Traslado'] ?? 0,
+            ],
+            'por_condicion' => [
+                'nuevos' => $conditions['Nuevo'] ?? 0,
+                'promovidos' => $conditions['Promovido'] ?? 0,
+                'repitentes' => $conditions['Repitente'] ?? 0,
+                'reingresantes' => $conditions['Reingresante'] ?? 0,
+            ],
+        ]]);
     }
 
     /**
@@ -141,7 +141,7 @@ class ReporteMatriculaController extends Controller
             $query->where('seccion', $request->input('seccion'));
         }
 
-        $matriculas = $query->orderBy('ciclo')->orderBy('seccion')->get();
+        $matriculas = $query->orderBy('ciclo')->orderBy('seccion')->orderBy('id')->paginate($request->integer('per_page', 50));
 
         $nomina = $matriculas->map(function ($m) {
             return [
@@ -161,7 +161,10 @@ class ReporteMatriculaController extends Controller
         return response()->json([
             'data' => $nomina,
             'meta' => [
-                'total' => $nomina->count(),
+                'total' => $matriculas->total(),
+                'current_page' => $matriculas->currentPage(),
+                'last_page' => $matriculas->lastPage(),
+                'per_page' => $matriculas->perPage(),
             ],
         ]);
     }

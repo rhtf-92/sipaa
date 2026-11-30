@@ -48,7 +48,7 @@ export function useCreateTurno() {
             return response.data.data;
         },
         onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: [QUERY_KEY] });
+            void queryClient.invalidateQueries({ queryKey: [QUERY_KEY] });
         },
     });
 }
@@ -62,7 +62,7 @@ export function useUpdateTurno() {
             return response.data.data;
         },
         onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: [QUERY_KEY] });
+            void queryClient.invalidateQueries({ queryKey: [QUERY_KEY] });
         },
     });
 }
@@ -75,7 +75,7 @@ export function useDeleteTurno() {
             await api.delete(`/institucion/turnos/${id}`);
         },
         onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: [QUERY_KEY] });
+            void queryClient.invalidateQueries({ queryKey: [QUERY_KEY] });
         },
     });
 }

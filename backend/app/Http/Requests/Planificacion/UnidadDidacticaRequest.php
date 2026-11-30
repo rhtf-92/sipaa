@@ -13,7 +13,7 @@ class UnidadDidacticaRequest extends FormRequest
 
     public function rules(): array
     {
-        $unidadId = $this->route('unidad_didactica');
+        $unidadId = $this->route('unidad_didactica')?->getKey();
 
         return [
             'plan_estudio_id' => 'required|exists:planes_estudio,id',

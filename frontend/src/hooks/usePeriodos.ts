@@ -50,7 +50,7 @@ export function useCreatePeriodo() {
             return response.data.data;
         },
         onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: [QUERY_KEY] });
+            void queryClient.invalidateQueries({ queryKey: [QUERY_KEY] });
         },
     });
 }
@@ -64,7 +64,7 @@ export function useUpdatePeriodo() {
             return response.data.data;
         },
         onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: [QUERY_KEY] });
+            void queryClient.invalidateQueries({ queryKey: [QUERY_KEY] });
         },
     });
 }
@@ -77,7 +77,7 @@ export function useDeletePeriodo() {
             await api.delete(`/institucion/periodos/${id}`);
         },
         onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: [QUERY_KEY] });
+            void queryClient.invalidateQueries({ queryKey: [QUERY_KEY] });
         },
     });
 }

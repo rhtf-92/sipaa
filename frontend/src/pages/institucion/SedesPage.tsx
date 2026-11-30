@@ -96,7 +96,7 @@ export function SedesPage() {
             try {
                 await deleteMutation.mutateAsync(id);
                 toast.success('Sede eliminada', 'La sede se eliminó correctamente');
-            } catch (error) {
+            } catch {
                 toast.error('Error', 'No se pudo eliminar la sede');
             }
         }
@@ -128,7 +128,7 @@ export function SedesPage() {
                         <Pencil size={16} />
                     </button>
                     <button
-                        onClick={(e) => { e.stopPropagation(); handleDelete(sede.id); }}
+                        onClick={(e) => { e.stopPropagation(); void handleDelete(sede.id); }}
                         className="p-1 text-red-600 hover:bg-red-50 rounded"
                     >
                         <Trash2 size={16} />

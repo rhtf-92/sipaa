@@ -1,0 +1,175 @@
+name: SIPAA CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      package_candidate:
+        description: Conservar las imágenes escaneadas para un candidato de entrega
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  APP_ENV: testing
+  DB_CONNECTION: pgsql
+  DB_HOST: 127.0.0.1
+  DB_PORT: 5432
+  DB_USERNAME: sipaa
+  DB_PASSWORD: sipaa_ci_fixture
+  DB_DATABASE: sipaa_test
+
+jobs:
+  application:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:19.0-trixie@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
+        env:
+          POSTGRES_DB: sipaa_test
+          POSTGRES_USER: sipaa
+          POSTGRES_PASSWORD: sipaa_ci_fixture
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U sipaa -d sipaa_test" --health-interval 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+            mobile/package-lock.json
+      - run: npm install --global npm@12.2.3
+      - name: Install, audit and build npm projects
+        run: |
+          mkdir -p sbom
+          for project in backend frontend mobile; do
+            npm --prefix "$project" ci
+            npm --prefix "$project" audit --audit-level=high
+            npm --prefix "$project" sbom --sbom-format=cyclonedx > "sbom/$project-npm.json"
+          done
+          npm --prefix backend run build
+          npm --prefix frontend run lint
+          npm --prefix frontend run build
+          npm --prefix mobile run typecheck
+          (cd mobile && CI=1 EXPO_NO_TELEMETRY=1 npm run doctor)
+      - name: Build PHP runtime
+        run: docker build -f deploy/php.Dockerfile --target runtime -t sipaa-ci-php .
+      - name: Composer, security and PostgreSQL tests
+        run: |
+          export APP_KEY="base64:$(openssl rand -base64 32)"
+          echo "::add-mask::$APP_KEY"
+          echo "APP_KEY=$APP_KEY" >> "$GITHUB_ENV"
+          docker run --rm --network host --user "$(id -u):$(id -g)" -v "$PWD/backend:/app" -w /app \
+            -e APP_ENV -e APP_KEY -e DB_CONNECTION -e DB_HOST -e DB_PORT -e DB_DATABASE -e DB_USERNAME -e DB_PASSWORD \
+            -e COMPOSER_HOME=/tmp/composer sipaa-ci-php sh -ec '
+              composer install --no-interaction --no-progress
+              composer validate --no-check-publish
+              composer check-platform-reqs
+              composer audit --locked --abandoned=fail
+              php vendor/bin/phpunit --do-not-record-test-run-history
+              php artisan migrate --force
+              php artisan db:seed --class=Tests\\Fixtures\\BrowserSeeder --force
+              php artisan db:seed --class=Tests\\Fixtures\\BrowserPaginationSeeder --force
+            '
+      - name: Start test API
+        run: |
+          docker run -d --name sipaa-ci-api --network host --user "$(id -u):$(id -g)" -v "$PWD/backend:/app" -w /app \
+            -e APP_ENV -e APP_KEY -e DB_CONNECTION -e DB_HOST -e DB_PORT -e DB_DATABASE -e DB_USERNAME -e DB_PASSWORD \
+            -e SANCTUM_STATEFUL_DOMAINS=localhost:5173 -e LOG_CHANNEL=stderr \
+            sipaa-ci-php php artisan serve --host=127.0.0.1 --port=8000 --no-reload
+          curl --fail --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:8000/ready
+      - name: Browser tests
+        working-directory: frontend
+        run: |
+          npm exec -- playwright install --with-deps chromium
+          npm run test:e2e
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: build-evidence
+          path: |
+            sbom/
+            frontend/playwright-report/
+
+  image-security:
+    runs-on: ubuntu-latest
+    env:
+      TRIVY_DB_REPOSITORY: ghcr.io/aquasecurity/trivy-db:2
+    strategy:
+      fail-fast: false
+      matrix:
+        component: [php, web, postgres]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build release image
+        run: docker build --pull -f deploy/${{ matrix.component }}.Dockerfile -t sipaa-${{ matrix.component }}:ci .
+      - name: Scan repository for secrets
+        if: matrix.component == 'php'
+        uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: secret
+          exit-code: "1"
+      - name: Scan release image
+        uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8 # v0.36.0
+        with:
+          image-ref: sipaa-${{ matrix.component }}:ci
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+      - name: Generate release SBOM
+        if: always()
+        uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8 # v0.36.0
+        with:
+          image-ref: sipaa-${{ matrix.component }}:ci
+          format: cyclonedx
+          output: sipaa-${{ matrix.component }}.cdx.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: container-sbom-${{ matrix.component }}
+          path: sipaa-${{ matrix.component }}.cdx.json
+      - name: Save the scanned image and its identity
+        if: github.event_name == 'workflow_dispatch' && inputs.package_candidate
+        run: |
+          component='${{ matrix.component }}'
+          image="sipaa-$component:ci"
+          mkdir candidate
+          docker image save "$image" | gzip -n > "candidate/$component.tar.gz"
+          docker image inspect --format '{{.Id}}' "$image" > "candidate/$component.image-id"
+          git rev-parse HEAD > candidate/commit
+          (cd candidate && sha256sum "$component.tar.gz" > "$component.sha256")
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'workflow_dispatch' && inputs.package_candidate
+        with:
+          name: candidate-${{ matrix.component }}
+          path: candidate/
+          if-no-files-found: error
+
+  native-candidate:
+    if: github.event_name == 'workflow_dispatch' && inputs.package_candidate
+    uses: ./.github/workflows/mobile-native.yml
+
+  release-evidence:
+    if: github.event_name == 'workflow_dispatch' && inputs.package_candidate
+    needs: [application, image-security, native-candidate]
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          printf 'commit=%s\nrun_id=%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" > release-evidence.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-evidence
+          path: release-evidence.txt
+          if-no-files-found: error

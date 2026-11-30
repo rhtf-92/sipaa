@@ -13,7 +13,7 @@ class PlanEstudioRequest extends FormRequest
 
     public function rules(): array
     {
-        $planId = $this->route('plan');
+        $planId = $this->route('plan')?->getKey();
 
         return [
             'programa_estudio_id' => 'required|exists:programas_estudio,id',

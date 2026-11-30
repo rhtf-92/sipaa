@@ -34,6 +34,11 @@ class UnidadDidactica extends Model
     /**
      * Relación: Pertenece a un plan de estudio
      */
+    public function capacidades()
+    {
+        return $this->hasMany(Capacidad::class);
+    }
+
     public function planEstudio()
     {
         return $this->belongsTo(PlanEstudio::class);

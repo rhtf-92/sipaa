@@ -30,8 +30,8 @@ class MatriculaRequest extends FormRequest
             'numero_comprobante' => 'nullable|string|max:50',
             'activo' => 'boolean',
             // Detalle de matrícula (opcional, para crear con detalle)
-            'unidades_didacticas' => 'nullable|array',
-            'unidades_didacticas.*.unidad_didactica_id' => 'required_with:unidades_didacticas|exists:unidades_didacticas,id',
+            'unidades_didacticas' => 'nullable|array|max:100',
+            'unidades_didacticas.*.unidad_didactica_id' => 'required_with:unidades_didacticas|distinct|exists:unidades_didacticas,id',
             'unidades_didacticas.*.horario_academico_id' => 'nullable|exists:horarios_academicos,id',
         ];
     }

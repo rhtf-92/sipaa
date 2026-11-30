@@ -35,7 +35,7 @@ class PlanEstudioController extends Controller
             });
         }
 
-        $query->orderBy($request->input('sort_by', 'nombre'), $request->input('sort_dir', 'asc'));
+        $this->sortQuery($query, $request, 'nombre', 'asc');
 
         return PlanEstudioResource::collection($query->paginate($request->input('per_page', 15)));
     }

@@ -22,27 +22,26 @@ class ReporteEvaluacionController extends Controller
     {
         $periodoClaseId = $request->input('periodo_clase_id');
 
-        $notasFinales = NotaFinal::query()
-            ->when($periodoClaseId, fn($q) => $q->where('periodo_clase_id', $periodoClaseId))
-            ->where('cerrado', true)
-            ->get();
+        $query = NotaFinal::query()
+            ->when($periodoClaseId, fn ($q) => $q->where('periodo_clase_id', $periodoClaseId))
+            ->where('cerrado', true);
+        $states = (clone $query)->groupBy('situacion')->selectRaw('situacion, COUNT(*) AS total')->pluck('total', 'situacion');
+        $metrics = $query->selectRaw('AVG(nota_final) AS promedio, COALESCE(SUM(creditos_obtenidos), 0) AS creditos')->first();
+        $total = $states->sum();
+        $passed = $states['Aprobado'] ?? 0;
 
-        return response()->json([
-            'data' => [
-                'total_notas_finales' => $notasFinales->count(),
-                'por_situacion' => [
-                    'aprobados' => $notasFinales->where('situacion', 'Aprobado')->count(),
-                    'desaprobados' => $notasFinales->where('situacion', 'Desaprobado')->count(),
-                    'recuperacion' => $notasFinales->where('situacion', 'Recuperacion')->count(),
-                    'retirados' => $notasFinales->where('situacion', 'Retirado')->count(),
-                ],
-                'promedio_general' => round($notasFinales->whereNotNull('nota_final')->avg('nota_final'), 2),
-                'tasa_aprobacion' => $notasFinales->count() > 0
-                    ? round(($notasFinales->where('situacion', 'Aprobado')->count() / $notasFinales->count()) * 100, 2)
-                    : 0,
-                'creditos_totales' => $notasFinales->sum('creditos_obtenidos'),
+        return response()->json(['data' => [
+            'total_notas_finales' => $total,
+            'por_situacion' => [
+                'aprobados' => $passed,
+                'desaprobados' => $states['Desaprobado'] ?? 0,
+                'recuperacion' => $states['Recuperacion'] ?? 0,
+                'retirados' => $states['Retirado'] ?? 0,
             ],
-        ]);
+            'promedio_general' => $metrics->promedio === null ? null : round((float) $metrics->promedio, 2),
+            'tasa_aprobacion' => $total > 0 ? round($passed * 100 / $total, 2) : 0,
+            'creditos_totales' => (int) $metrics->creditos,
+        ]]);
     }
 
     /**
@@ -196,14 +195,15 @@ class ReporteEvaluacionController extends Controller
             'ciclo' => 'required|integer|min:1|max:10',
         ]);
 
-        $notasFinales = NotaFinal::with(['matricula.estudiante', 'unidadDidactica'])
-            ->where('periodo_clase_id', $request->input('periodo_clase_id'))
+        $notes = NotaFinal::where('periodo_clase_id', $request->input('periodo_clase_id'))
             ->where('cerrado', true)
-            ->whereHas('matricula', function ($q) use ($request) {
-                $q->where('ciclo', $request->input('ciclo'))
-                    ->whereHas('estudiante', fn($e) => $e->where('programa_estudio_id', $request->input('programa_estudio_id')));
-            })
-            ->get();
+            ->whereHas('matricula', fn ($query) => $query->where('ciclo', $request->input('ciclo'))
+                ->whereHas('estudiante', fn ($student) => $student->where('programa_estudio_id', $request->input('programa_estudio_id'))));
+        $average = (clone $notes)->avg('nota_final');
+        $students = (clone $notes)->select('matricula_id')->groupBy('matricula_id')
+            ->orderBy('matricula_id')->paginate($request->integer('per_page', 50));
+        $notasFinales = $notes->with(['matricula.estudiante', 'unidadDidactica'])
+            ->whereIn('matricula_id', $students->pluck('matricula_id'))->get();
 
         // Agrupar por estudiante
         $consolidado = $notasFinales->groupBy('matricula_id')->map(function ($notas) {
@@ -228,8 +228,11 @@ class ReporteEvaluacionController extends Controller
         return response()->json([
             'data' => $consolidado,
             'meta' => [
-                'total_estudiantes' => $consolidado->count(),
-                'promedio_general' => round($notasFinales->whereNotNull('nota_final')->avg('nota_final'), 2),
+                'total_estudiantes' => $students->total(),
+                'current_page' => $students->currentPage(),
+                'last_page' => $students->lastPage(),
+                'per_page' => $students->perPage(),
+                'promedio_general' => $average === null ? null : round((float) $average, 2),
             ],
         ]);
     }

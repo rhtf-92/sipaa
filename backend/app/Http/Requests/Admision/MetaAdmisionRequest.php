@@ -20,7 +20,7 @@ class MetaAdmisionRequest extends FormRequest
             'modalidad_admision_id' => 'required|exists:modalidades_admision,id',
             'turno_id' => 'required|exists:turnos,id',
             'vacantes' => 'required|integer|min:1|max:500',
-            'vacantes_ocupadas' => 'integer|min:0',
+            'vacantes_ocupadas' => 'prohibited',
             'activo' => 'boolean',
         ];
     }

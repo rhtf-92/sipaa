@@ -19,6 +19,10 @@ class ProgramaEstudioController extends Controller
     {
         $query = ProgramaEstudio::query();
 
+        if ($request->is('api/public/*')) {
+            $query->where('activo', true);
+        }
+
         if ($request->has('activo')) {
             $query->where('activo', $request->boolean('activo'));
         }
@@ -36,7 +40,7 @@ class ProgramaEstudioController extends Controller
         }
 
         $query->withCount('planesEstudio');
-        $query->orderBy($request->input('sort_by', 'nombre'), $request->input('sort_dir', 'asc'));
+        $this->sortQuery($query, $request, 'nombre', 'asc');
 
         return ProgramaEstudioResource::collection($query->paginate($request->input('per_page', 15)));
     }

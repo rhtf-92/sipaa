@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\Folio;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
@@ -123,10 +124,9 @@ class Postulante extends Model
      */
     public static function generarCodigo(int $procesoId): string
     {
-        $count = self::where('proceso_admision_id', $procesoId)->count() + 1;
-        $proceso = ProcesoAdmision::find($procesoId);
-        $year = $proceso?->fecha_inicio_inscripcion?->year ?? now()->year;
-        return sprintf('%d%05d', $year, $count);
+        $year = ProcesoAdmision::findOrFail($procesoId)->fecha_inicio_inscripcion->year;
+
+        return sprintf('%d%05d', $year, Folio::next("postulante:$year"));
     }
 
     /**

@@ -27,7 +27,7 @@ class PeriodoLectivoController extends Controller
             $query->where('nombre', 'ilike', "%{$request->input('search')}%");
         }
 
-        $query->orderBy($request->input('sort_by', 'fecha_inicio'), $request->input('sort_dir', 'desc'));
+        $this->sortQuery($query, $request, 'fecha_inicio', 'desc');
 
         return PeriodoLectivoResource::collection($query->paginate($request->input('per_page', 15)));
     }

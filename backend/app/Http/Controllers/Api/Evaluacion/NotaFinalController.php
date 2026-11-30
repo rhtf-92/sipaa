@@ -8,7 +8,9 @@ use App\Models\Asistencia;
 use App\Models\DetalleMatricula;
 use App\Models\Matricula;
 use App\Models\NotaFinal;
-use App\Models\PromedioCapacidad;
+use App\Models\Nota;
+use App\Support\AcademicPeriod;
+use App\Support\EvaluationRoster;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -55,51 +57,54 @@ class NotaFinalController extends Controller
             'periodo_clase_id' => 'required|exists:periodos_clases,id',
         ]);
 
-        $matricula = Matricula::with('detalles.unidadDidactica')->findOrFail($request->input('matricula_id'));
-        $periodoClaseId = $request->input('periodo_clase_id');
-
-        $calculadas = 0;
-        DB::transaction(function () use ($matricula, $periodoClaseId, &$calculadas) {
-            foreach ($matricula->detalles as $detalle) {
-                if ($detalle->estado !== 'Matriculado')
+        $calculadas = DB::transaction(function () use ($request) {
+            $period = AcademicPeriod::lock($request->input('periodo_clase_id'));
+            $enrollment = Matricula::with(['estudiante', 'detalles.horarioAcademico'])->findOrFail($request->input('matricula_id'));
+            AcademicPeriod::forEnrollment($period, $enrollment);
+            $count = 0;
+            foreach ($enrollment->detalles->where('estado', 'Matriculado') as $detail) {
+                if ($detail->horarioAcademico && $detail->horarioAcademico->periodo_clase_id != $period->id) {
                     continue;
-
-                $notaFinal = NotaFinal::firstOrCreate([
-                    'matricula_id' => $matricula->id,
-                    'unidad_didactica_id' => $detalle->unidad_didactica_id,
-                    'periodo_clase_id' => $periodoClaseId,
+                }
+                $detail->setRelation('matricula', $enrollment);
+                $final = NotaFinal::firstOrCreate([
+                    'matricula_id' => $enrollment->id,
+                    'unidad_didactica_id' => $detail->unidad_didactica_id,
+                    'periodo_clase_id' => $period->id,
                 ]);
-
-                // Calcular nota de capacidades
-                $promediosCapacidad = PromedioCapacidad::where('matricula_id', $matricula->id)
-                    ->where('unidad_didactica_id', $detalle->unidad_didactica_id)
-                    ->whereNotNull('promedio')
-                    ->get();
-
-                if ($promediosCapacidad->count() > 0) {
-                    $notaFinal->nota_capacidades = round($promediosCapacidad->avg('promedio'), 2);
+                if ($final->cerrado) {
+                    continue;
                 }
+                $grades = Nota::where('matricula_id', $enrollment->id)
+                    ->whereHas('evaluacion', fn ($query) => $query
+                        ->where('periodo_clase_id', $period->id)
+                        ->where('unidad_didactica_id', $detail->unidad_didactica_id)
+                        ->where('estado', '!=', 'Anulada')->where('activo', true));
+                $pending = EvaluationRoster::isIncomplete($detail, $period->id)
+                    || (clone $grades)->where('estado', 'Pendiente')->exists();
+                $capacityGrades = $grades->join('evaluaciones', 'evaluaciones.id', '=', 'notas.evaluacion_id')
+                    ->where('notas.estado', 'Registrada')
+                    ->whereNotNull('notas.nota')->groupBy('evaluaciones.capacidad_id')
+                    ->selectRaw('AVG(notas.nota) AS promedio')->pluck('promedio');
+                $final->nota_capacidades = !$pending && $capacityGrades->isNotEmpty() ? round($capacityGrades->avg(), 2) : null;
 
-                // Calcular nota de asistencia (porcentaje * 20 / 100)
-                $totalAsistencias = Asistencia::where('matricula_id', $matricula->id)
-                    ->whereHas('horarioAcademico', fn($q) => $q->where('unidad_didactica_id', $detalle->unidad_didactica_id))
-                    ->count();
-
-                $presentes = Asistencia::where('matricula_id', $matricula->id)
-                    ->whereHas('horarioAcademico', fn($q) => $q->where('unidad_didactica_id', $detalle->unidad_didactica_id))
-                    ->whereIn('estado', ['Presente', 'Tardanza', 'Justificado'])
-                    ->count();
-
-                if ($totalAsistencias > 0) {
-                    $porcentajeAsistencia = ($presentes / $totalAsistencias) * 100;
-                    $notaFinal->nota_asistencia = round(($porcentajeAsistencia * 20) / 100, 2);
-                } else {
-                    $notaFinal->nota_asistencia = 20.00; // 100% por defecto
+                $attendance = Asistencia::where('matricula_id', $enrollment->id)
+                    ->whereHas('horarioAcademico', fn ($query) => $query
+                        ->where('periodo_clase_id', $period->id)->where('unidad_didactica_id', $detail->unidad_didactica_id));
+                $total = (clone $attendance)->count();
+                $present = $attendance->whereIn('estado', ['Presente', 'Tardanza', 'Justificado'])->count();
+                $final->nota_asistencia = $total > 0 ? round(20 * $present / $total, 2) : 20;
+                if ($final->nota_capacidades === null) {
+                    $final->nota_final = null;
+                    $final->creditos_obtenidos = 0;
+                    $final->situacion = 'Pendiente';
                 }
-
-                $notaFinal->calcularNotaFinal();
-                $calculadas++;
+                $final->calcularNotaFinal();
+                AcademicPeriod::record('nota_final.calcular', $final->id);
+                $count++;
             }
+
+            return $count;
         });
 
         return response()->json([
@@ -112,18 +117,14 @@ class NotaFinalController extends Controller
      */
     public function cerrar(Request $request, NotaFinal $notaFinal): JsonResponse
     {
-        if ($notaFinal->cerrado) {
-            return response()->json([
-                'message' => 'Esta nota final ya está cerrada.',
-            ], 422);
-        }
-
-        $notaFinal->cerrar(auth()->id());
-
-        // Actualizar estado del detalle de matrícula
-        DetalleMatricula::where('matricula_id', $notaFinal->matricula_id)
-            ->where('unidad_didactica_id', $notaFinal->unidad_didactica_id)
-            ->update(['estado' => $notaFinal->situacion === 'Aprobado' ? 'Aprobado' : 'Desaprobado']);
+        abort_unless(config('sipaa.cierre_habilitado'), 403, 'El cierre académico está pendiente de aprobación.');
+        DB::transaction(function () use ($notaFinal) {
+            $period = AcademicPeriod::lock($notaFinal->periodo_clase_id);
+            $notaFinal->refresh();
+            if (!$notaFinal->cerrado) {
+                $this->closeGrade($notaFinal, $period);
+            }
+        });
 
         return response()->json([
             'message' => 'Nota final cerrada exitosamente.',
@@ -141,28 +142,41 @@ class NotaFinalController extends Controller
             'unidad_didactica_id' => 'required|exists:unidades_didacticas,id',
         ]);
 
-        $notasFinales = NotaFinal::where('periodo_clase_id', $request->input('periodo_clase_id'))
-            ->where('unidad_didactica_id', $request->input('unidad_didactica_id'))
-            ->where('cerrado', false)
-            ->whereNotNull('nota_final')
-            ->get();
-
-        $cerradas = 0;
-        DB::transaction(function () use ($notasFinales, &$cerradas) {
-            foreach ($notasFinales as $notaFinal) {
-                $notaFinal->cerrar(auth()->id());
-
-                DetalleMatricula::where('matricula_id', $notaFinal->matricula_id)
-                    ->where('unidad_didactica_id', $notaFinal->unidad_didactica_id)
-                    ->update(['estado' => $notaFinal->situacion === 'Aprobado' ? 'Aprobado' : 'Desaprobado']);
-
-                $cerradas++;
+        abort_unless(config('sipaa.cierre_habilitado'), 403, 'El cierre académico está pendiente de aprobación.');
+        $cerradas = DB::transaction(function () use ($request) {
+            $period = AcademicPeriod::lock($request->input('periodo_clase_id'));
+            $grades = NotaFinal::where('periodo_clase_id', $period->id)
+                ->where('unidad_didactica_id', $request->input('unidad_didactica_id'))
+                ->where('cerrado', false)->whereNotNull('nota_final')->orderBy('id');
+            $count = 0;
+            foreach ($grades->lazyById() as $grade) {
+                $this->closeGrade($grade, $period);
+                $count++;
             }
+
+            return $count;
         });
 
         return response()->json([
             'message' => "{$cerradas} notas finales cerradas exitosamente.",
         ]);
+    }
+
+    private function closeGrade(NotaFinal $grade, \App\Models\PeriodoClase $period): void
+    {
+        AcademicPeriod::forEnrollment($period, $grade->matricula);
+        $detail = $grade->matricula->detalles()->where('unidad_didactica_id', $grade->unidad_didactica_id)
+            ->where('estado', 'Matriculado')->where(fn ($query) => $query->whereNull('horario_academico_id')
+                ->orWhereHas('horarioAcademico', fn ($schedule) => $schedule->where('periodo_clase_id', $period->id)))->first();
+        abort_unless($detail, 422, 'La unidad ya no está matriculada en el periodo.');
+        abort_if(EvaluationRoster::isIncomplete($detail->setRelation('matricula', $grade->matricula), $period->id),
+            422, 'Hay calificaciones pendientes o faltantes para cerrar la nota final.');
+        abort_if($grade->nota_final === null, 422, 'La nota final todavía no está calculada.');
+        $grade->cerrar(auth()->id());
+        DetalleMatricula::where('matricula_id', $grade->matricula_id)
+            ->where('unidad_didactica_id', $grade->unidad_didactica_id)
+            ->update(['estado' => $grade->situacion === 'Aprobado' ? 'Aprobado' : 'Desaprobado']);
+        AcademicPeriod::record('nota_final.cerrar', $grade->id);
     }
 
     public function show(NotaFinal $notaFinal): NotaFinalResource

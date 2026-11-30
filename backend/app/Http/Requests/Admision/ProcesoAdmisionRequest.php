@@ -13,7 +13,7 @@ class ProcesoAdmisionRequest extends FormRequest
 
     public function rules(): array
     {
-        $procesoId = $this->route('proceso');
+        $procesoId = $this->route('proceso')?->getKey();
 
         return [
             'periodo_lectivo_id' => 'required|exists:periodos_lectivos,id',

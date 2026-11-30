@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\Folio;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
@@ -114,10 +115,11 @@ class Estudiante extends Model
      */
     public static function generarCodigo(int $anioIngreso, int $programaId): string
     {
-        $count = self::where('anio_ingreso', $anioIngreso)
-            ->where('programa_estudio_id', $programaId)
-            ->count() + 1;
-        return sprintf('%d%02d%04d', $anioIngreso, $programaId, $count);
+        $number = Folio::next("estudiante:$anioIngreso:$programaId");
+
+        return $number < 10000
+            ? sprintf('%d%02d%04d', $anioIngreso, $programaId, $number)
+            : sprintf('%d-%d-%d', $anioIngreso, $programaId, $number);
     }
 
     /**

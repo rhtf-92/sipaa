@@ -52,7 +52,7 @@ export function useCreateMatricula() {
             return response.data.data;
         },
         onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: [QUERY_KEY] });
+            void queryClient.invalidateQueries({ queryKey: [QUERY_KEY] });
         },
     });
 }
@@ -66,7 +66,7 @@ export function useUpdateMatricula() {
             return response.data.data;
         },
         onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: [QUERY_KEY] });
+            void queryClient.invalidateQueries({ queryKey: [QUERY_KEY] });
         },
     });
 }
@@ -79,7 +79,7 @@ export function useDeleteMatricula() {
             await api.delete(`/matricula/matriculas/${id}`);
         },
         onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: [QUERY_KEY] });
+            void queryClient.invalidateQueries({ queryKey: [QUERY_KEY] });
         },
     });
 }

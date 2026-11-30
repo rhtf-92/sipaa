@@ -1,0 +1,105 @@
+x-app: &app
+  image: ${SIPAA_PHP_IMAGE:-sipaa/php:release}
+  init: true
+  restart: unless-stopped
+  environment:
+    APP_ENV: production
+    APP_DEBUG: "false"
+    APP_URL: https://${SIPAA_HOST:?Defina el dominio de SIPAA}
+    APP_LOCALE: es
+    APP_FALLBACK_LOCALE: es
+    DB_CONNECTION: pgsql
+    DB_HOST: postgres
+    DB_PORT: 5432
+    DB_DATABASE: sipaa
+    DB_USERNAME: sipaa
+    LOG_CHANNEL: stderr
+    LOG_LEVEL: notice
+    SESSION_DRIVER: database
+    SESSION_ENCRYPT: "true"
+    SESSION_SECURE_COOKIE: "true"
+    SESSION_SAME_SITE: lax
+    SANCTUM_STATEFUL_DOMAINS: ${SIPAA_HOST}
+    QUEUE_CONNECTION: database
+    CACHE_STORE: database
+    SIPAA_CIERRE_HABILITADO: ${SIPAA_CIERRE_HABILITADO:-false}
+  secrets: [app_key, db_password]
+  networks: [internal]
+  depends_on:
+    postgres:
+      condition: service_healthy
+  security_opt: [no-new-privileges:true]
+
+services:
+  postgres:
+    image: ${SIPAA_POSTGRES_IMAGE:-sipaa/postgres:release}
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: sipaa
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_admin
+      TZ: UTC
+    secrets: [postgres_admin, db_password]
+    volumes:
+      - db:/var/lib/postgresql
+      - ./init-db.sh:/docker-entrypoint-initdb.d/10-sipaa.sh:ro
+    networks: [internal]
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          PGPASSWORD="$$(cat /run/secrets/db_password)"
+          psql -h 127.0.0.1 -U sipaa -d sipaa -Atqc 'SELECT 1' | grep -qx 1
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  php:
+    <<: *app
+    healthcheck:
+      test: ["CMD", "php", "-r", "exit(@fsockopen('127.0.0.1', 9000) ? 0 : 1);"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  queue:
+    <<: *app
+    command: ["php", "artisan", "queue:work", "--sleep=3", "--tries=3", "--timeout=60", "--max-time=3600"]
+
+  scheduler:
+    <<: *app
+    command: ["php", "artisan", "schedule:work"]
+
+  web:
+    image: ${SIPAA_WEB_IMAGE:-sipaa/web:release}
+    init: true
+    restart: unless-stopped
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      SIPAA_HOST: ${SIPAA_HOST}
+    volumes:
+      - tls:/data
+      - caddy_config:/config
+    networks: [edge, internal]
+    depends_on:
+      php:
+        condition: service_healthy
+    security_opt: [no-new-privileges:true]
+
+networks:
+  edge:
+  internal:
+    internal: true
+
+volumes:
+  db:
+  tls:
+  caddy_config:
+
+secrets:
+  app_key:
+    file: ${SIPAA_SECRET_DIR:?Defina el directorio privado de secretos}/app_key
+  db_password:
+    file: ${SIPAA_SECRET_DIR}/db_password
+  postgres_admin:
+    file: ${SIPAA_SECRET_DIR}/postgres_admin

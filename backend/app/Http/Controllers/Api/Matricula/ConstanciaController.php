@@ -45,7 +45,7 @@ class ConstanciaController extends Controller
             });
         }
 
-        $query->orderBy($request->input('sort_by', 'fecha_emision'), $request->input('sort_dir', 'desc'));
+        $this->sortQuery($query, $request, 'fecha_emision', 'desc');
 
         return ConstanciaResource::collection($query->paginate($request->input('per_page', 15)));
     }

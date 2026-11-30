@@ -1,39 +1,19 @@
 import axios from 'axios';
-
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000/api';
+import type { ApiError } from '../types/api';
 
 export const api = axios.create({
-    baseURL: API_BASE_URL,
-    headers: {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json',
-    },
+    baseURL: '/api',
+    headers: { Accept: 'application/json' },
     withCredentials: true,
+    withXSRFToken: true,
 });
 
-// Interceptor para agregar token de autenticación
-api.interceptors.request.use(
-    (config) => {
-        const token = localStorage.getItem('token');
-        if (token) {
-            config.headers.Authorization = `Bearer ${token}`;
-        }
-        return config;
-    },
-    (error) => Promise.reject(error)
-);
-
-// Interceptor para manejar errores de autenticación
-api.interceptors.response.use(
-    (response) => response,
-    (error) => {
-        if (error.response?.status === 401) {
-            localStorage.removeItem('token');
-            localStorage.removeItem('user');
-            window.location.href = '/login';
-        }
-        return Promise.reject(error);
+export function apiMessage(error: unknown): string {
+    if (axios.isAxiosError<ApiError>(error)) {
+        const payload = error.response?.data;
+        return Object.values(payload?.errors ?? {}).flat().join(' ') || payload?.message || 'La API no está disponible.';
     }
-);
+    return 'No se pudo completar la operación.';
+}
 
 export default api;

@@ -22,18 +22,17 @@ class EstudianteTest extends TestCase
         $this->seed(\Database\Seeders\RolePermissionSeeder::class);
     }
 
-    /** @test */
+    #[\PHPUnit\Framework\Attributes\Test]
     public function puede_generar_codigo_estudiante()
     {
         $programa = ProgramaEstudio::factory()->create(['codigo' => 'COM']);
 
-        $codigo = Estudiante::generarCodigo($programa->id);
+        $codigo = Estudiante::generarCodigo(now()->year, $programa->id);
 
-        $this->assertStringStartsWith('COM-', $codigo);
-        $this->assertMatchesRegularExpression('/^COM-\d{4}-\d{4}$/', $codigo);
+        $this->assertMatchesRegularExpression('/^'.now()->year.sprintf('%02d', $programa->id).'\d{4}$/', $codigo);
     }
 
-    /** @test */
+    #[\PHPUnit\Framework\Attributes\Test]
     public function puede_crear_estudiante()
     {
         $user = User::factory()->create();
@@ -46,7 +45,7 @@ class EstudianteTest extends TestCase
             'programa_estudio_id' => $programa->id,
             'sede_id' => $sede->id,
             'turno_id' => $turno->id,
-            'codigo' => Estudiante::generarCodigo($programa->id),
+            'codigo' => Estudiante::generarCodigo(now()->year, $programa->id),
             'tipo_documento' => 'DNI',
             'numero_documento' => '12345678',
             'apellido_paterno' => 'García',
@@ -55,9 +54,10 @@ class EstudianteTest extends TestCase
             'sexo' => 'M',
             'fecha_nacimiento' => '2000-01-15',
             'email' => 'juan@test.com',
-            'celular' => '999888777',
+            'telefono' => '999888777',
             'ciclo_actual' => 1,
             'fecha_ingreso' => now(),
+            'anio_ingreso' => now()->year,
             'estado' => 'Activo',
         ]);
 
@@ -69,7 +69,7 @@ class EstudianteTest extends TestCase
         $this->assertEquals('García López, Juan Carlos', $estudiante->nombre_completo);
     }
 
-    /** @test */
+    #[\PHPUnit\Framework\Attributes\Test]
     public function scope_activo_funciona_correctamente()
     {
         $user1 = User::factory()->create();

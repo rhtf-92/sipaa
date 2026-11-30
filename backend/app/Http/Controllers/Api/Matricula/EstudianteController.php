@@ -9,6 +9,9 @@ use App\Models\Estudiante;
 use App\Models\HistorialEstudiante;
 use App\Models\Postulante;
 use App\Models\User;
+use App\Support\Folio;
+use App\Support\AcademicPeriod;
+use Illuminate\Support\Str;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -57,7 +60,7 @@ class EstudianteController extends Controller
         }
 
         $query->withCount('matriculas');
-        $query->orderBy($request->input('sort_by', 'apellido_paterno'), $request->input('sort_dir', 'asc'));
+        $this->sortQuery($query, $request, 'apellido_paterno', 'asc');
 
         return EstudianteResource::collection($query->paginate($request->input('per_page', 15)));
     }
@@ -107,29 +110,22 @@ class EstudianteController extends Controller
             'postulante_id' => 'required|exists:postulantes,id',
         ]);
 
-        $postulante = Postulante::with(['programaEstudio', 'sede', 'turno'])
-            ->findOrFail($request->input('postulante_id'));
+        return DB::transaction(function () use ($request) {
+            $postulante = Postulante::query()->lockForUpdate()->findOrFail($request->input('postulante_id'));
+            abort_unless($postulante->estado === 'Ingresante', 422, 'El postulante no está admitido.');
+            $existing = Estudiante::where('postulante_id', $postulante->id)->first();
+            if ($existing) {
+                return response()->json(['data' => new EstudianteResource($existing)], 200);
+            }
+            abort_if(User::where('email', $postulante->email)->exists(), 422, 'Ya existe una cuenta con ese correo.');
+            abort_if(Estudiante::where('programa_estudio_id', $postulante->programa_estudio_id)
+                ->where('numero_documento', $postulante->numero_documento)->exists(), 422, 'El estudiante ya existe en este programa.');
 
-        if ($postulante->estado !== 'Ingresante') {
-            return response()->json([
-                'message' => 'Solo se pueden convertir postulantes con estado Ingresante.',
-            ], 422);
-        }
-
-        // Verificar si ya existe como estudiante
-        $existe = Estudiante::where('postulante_id', $postulante->id)->exists();
-        if ($existe) {
-            return response()->json([
-                'message' => 'Este postulante ya fue registrado como estudiante.',
-            ], 422);
-        }
-
-        return DB::transaction(function () use ($postulante) {
             // Crear usuario
             $user = User::create([
                 'name' => $postulante->nombre_completo,
                 'email' => $postulante->email,
-                'password' => bcrypt($postulante->numero_documento),
+                'password' => Str::random(48),
             ]);
             $user->assignRole('Estudiante');
 
@@ -140,7 +136,7 @@ class EstudianteController extends Controller
                 'sede_id' => $postulante->sede_id,
                 'turno_id' => $postulante->turno_id,
                 'postulante_id' => $postulante->id,
-                'codigo' => Estudiante::generarCodigo(now()->year, $postulante->programa_estudio_id),
+                'codigo' => Estudiante::generarCodigo(Folio::year(), $postulante->programa_estudio_id),
                 'numero_documento' => $postulante->numero_documento,
                 'tipo_documento' => $postulante->tipo_documento,
                 'apellido_paterno' => $postulante->apellido_paterno,
@@ -156,11 +152,13 @@ class EstudianteController extends Controller
                 'departamento' => $postulante->departamento,
                 'ciclo_actual' => 1,
                 'seccion' => 'A',
-                'fecha_ingreso' => now(),
-                'anio_ingreso' => now()->year,
+                'fecha_ingreso' => now('America/Lima')->toDateString(),
+                'anio_ingreso' => Folio::year(),
                 'estado' => 'Activo',
                 'activo' => true,
             ]);
+
+            AcademicPeriod::record('estudiante.convertir', $estudiante->id);
 
             return response()->json([
                 'message' => 'Estudiante creado exitosamente desde postulante.',
@@ -174,6 +172,9 @@ class EstudianteController extends Controller
         return DB::transaction(function () use ($request) {
             $data = $request->validated();
 
+            abort_if(User::where('email', $data['email'])->exists(), 422, 'Ya existe una cuenta con ese correo.');
+            abort_if(Estudiante::where('programa_estudio_id', $data['programa_estudio_id'])->where('numero_documento', $data['numero_documento'])->exists(), 422, 'El estudiante ya existe en este programa.');
+
             // Generar código
             $data['codigo'] = Estudiante::generarCodigo(
                 $data['anio_ingreso'],
@@ -185,7 +186,7 @@ class EstudianteController extends Controller
                 $user = User::create([
                     'name' => "{$data['apellido_paterno']} {$data['apellido_materno']}, {$data['nombres']}",
                     'email' => $data['email'],
-                    'password' => bcrypt($data['numero_documento']),
+                    'password' => Str::random(48),
                 ]);
                 $user->assignRole('Estudiante');
                 $data['user_id'] = $user->id;
@@ -262,20 +263,26 @@ class EstudianteController extends Controller
             'observaciones' => 'nullable|string',
         ]);
 
-        $estadoAnterior = $estudiante->estado;
         $estadoNuevo = $request->input('estado');
+        $estadoAnterior = DB::transaction(function () use ($request, $estudiante, $estadoNuevo) {
+            $current = Estudiante::query()->lockForUpdate()->findOrFail($estudiante->id);
+            $previous = $current->estado;
+            if ($previous !== $estadoNuevo) {
+                $current->update(['estado' => $estadoNuevo]);
+                HistorialEstudiante::create([
+                    'estudiante_id' => $current->id,
+                    'estado_anterior' => $previous,
+                    'estado_nuevo' => $estadoNuevo,
+                    'motivo' => $request->input('motivo'),
+                    'observaciones' => $request->input('observaciones'),
+                    'user_id' => auth()->id(),
+                ]);
+                AcademicPeriod::record('estudiante.estado', $current->id, ['estado' => $estadoNuevo]);
+            }
 
-        $estudiante->update(['estado' => $estadoNuevo]);
-
-        // Registrar en historial
-        HistorialEstudiante::create([
-            'estudiante_id' => $estudiante->id,
-            'estado_anterior' => $estadoAnterior,
-            'estado_nuevo' => $estadoNuevo,
-            'motivo' => $request->input('motivo'),
-            'observaciones' => $request->input('observaciones'),
-            'user_id' => auth()->id(),
-        ]);
+            return $previous;
+        });
+        $estudiante->refresh();
 
         return response()->json([
             'message' => "Estado del estudiante cambiado de {$estadoAnterior} a {$estadoNuevo}.",

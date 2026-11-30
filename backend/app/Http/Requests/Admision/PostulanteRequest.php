@@ -14,9 +14,9 @@ class PostulanteRequest extends FormRequest
 
     public function rules(): array
     {
-        $postulanteId = $this->route('postulante');
+        $postulanteId = $this->route('postulante')?->getKey();
 
-        return [
+        $rules = [
             'proceso_admision_id' => 'required|exists:procesos_admision,id',
             'programa_estudio_id' => 'required|exists:programas_estudio,id',
             'sede_id' => 'required|exists:sedes,id',
@@ -47,6 +47,14 @@ class PostulanteRequest extends FormRequest
             'observaciones' => 'nullable|string',
             'activo' => 'boolean',
         ];
+
+        if ($this->routeIs('public.postulantes.store')) {
+            foreach (['canal_registro', 'estado', 'puntaje_examen', 'orden_merito', 'observaciones', 'activo'] as $field) {
+                $rules[$field] = ['prohibited'];
+            }
+        }
+
+        return $rules;
     }
 
     public function messages(): array

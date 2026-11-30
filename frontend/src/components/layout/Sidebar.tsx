@@ -31,6 +31,7 @@ const navigation: NavItem[] = [
         children: [
             { label: 'Sedes', href: '/institucion/sedes', permission: 'ver_sedes' },
             { label: 'Programas', href: '/institucion/programas', permission: 'ver_programas' },
+            { label: 'Planes', href: '/institucion/planes', permission: 'ver_planes' },
             { label: 'Periodos', href: '/institucion/periodos', permission: 'ver_periodos' },
             { label: 'Turnos', href: '/institucion/turnos', permission: 'ver_turnos' },
             { label: 'Ambientes', href: '/institucion/ambientes', permission: 'ver_ambientes' },
@@ -40,42 +41,46 @@ const navigation: NavItem[] = [
         label: 'Planificación',
         icon: <Calendar size={20} />,
         children: [
-            { label: 'Periodos de Clase', href: '/planificacion/periodos-clases' },
-            { label: 'Unidades Didácticas', href: '/planificacion/unidades-didacticas' },
-            { label: 'Docentes', href: '/planificacion/docentes' },
-            { label: 'Horarios', href: '/planificacion/horarios' },
+            { label: 'Periodos de Clase', href: '/planificacion/periodos-clases', permission: 'ver_periodos_clases' },
+            { label: 'Unidades Didácticas', href: '/planificacion/unidades-didacticas', permission: 'ver_unidades_didacticas' },
+            { label: 'Docentes', href: '/planificacion/docentes', permission: 'ver_docentes' },
+            { label: 'Horarios', href: '/planificacion/horarios', permission: 'ver_horarios' },
         ],
     },
     {
         label: 'Admisión',
         icon: <Users size={20} />,
         children: [
-            { label: 'Procesos', href: '/admision/procesos' },
-            { label: 'Modalidades', href: '/admision/modalidades' },
-            { label: 'Postulantes', href: '/admision/postulantes' },
+            { label: 'Procesos', href: '/admision/procesos', permission: 'ver_procesos_admision' },
+            { label: 'Modalidades', href: '/admision/modalidades', permission: 'ver_modalidades' },
+            { label: 'Vacantes', href: '/admision/metas', permission: 'ver_metas_admision' },
+            { label: 'Postulantes', href: '/admision/postulantes', permission: 'ver_postulantes' },
         ],
     },
     {
         label: 'Matrícula',
         icon: <GraduationCap size={20} />,
         children: [
-            { label: 'Estudiantes', href: '/matricula/estudiantes' },
-            { label: 'Matrículas', href: '/matricula/matriculas' },
-            { label: 'Constancias', href: '/matricula/constancias' },
+            { label: 'Estudiantes', href: '/matricula/estudiantes', permission: 'ver_estudiantes' },
+            { label: 'Matrículas', href: '/matricula/matriculas', permission: 'ver_matriculas' },
+            { label: 'Constancias', href: '/matricula/constancias', permission: 'ver_constancias' },
         ],
     },
     {
         label: 'Evaluación',
         icon: <ClipboardCheck size={20} />,
         children: [
-            { label: 'Evaluaciones', href: '/evaluacion/evaluaciones' },
-            { label: 'Notas', href: '/evaluacion/notas' },
-            { label: 'Asistencias', href: '/evaluacion/asistencias' },
-            { label: 'Cierre Periodo', href: '/evaluacion/cierres' },
+            { label: 'Evaluaciones', href: '/evaluacion/evaluaciones', permission: 'ver_evaluaciones' },
+            { label: 'Notas', href: '/evaluacion/notas', permission: 'ver_notas' },
+            { label: 'Asistencias', href: '/evaluacion/asistencias', permission: 'ver_asistencias' },
+            { label: 'Cierre Periodo', href: '/evaluacion/cierres', permission: 'ver_cierres_periodo' },
         ],
     },
     { label: 'Reportes', href: '/reportes', icon: <BarChart3 size={20} /> },
-    { label: 'Configuración', href: '/configuracion', icon: <Settings size={20} /> },
+    { label: 'Configuración', icon: <Settings size={20} />, children: [
+        { label: 'Usuarios', href: '/configuracion/usuarios', permission: 'ver_usuarios' },
+        { label: 'Roles', href: '/configuracion/roles', permission: 'ver_usuarios' },
+    ] },
 ];
 
 export function Sidebar() {
@@ -94,6 +99,9 @@ export function Sidebar() {
         children?.some((child) => location.pathname.startsWith(child.href));
 
     const canView = (item: { permission?: string }) => {
+        if ('href' in item && item.href === '/reportes') {
+            return ['ver_reportes_matricula', 'ver_reportes_admision', 'ver_reportes_evaluacion'].some(hasPermission);
+        }
         if (!item.permission) return true;
         return hasPermission(item.permission);
     };
@@ -108,7 +116,7 @@ export function Sidebar() {
             {/* Navigation */}
             <nav className="flex-1 overflow-y-auto py-4 px-3">
                 <ul className="space-y-1">
-                    {navigation.map((item) => (
+                    {navigation.filter((item) => canView(item) && (!item.children || item.children.some(canView))).map((item) => (
                         <li key={item.label}>
                             {item.href ? (
                                 <Link

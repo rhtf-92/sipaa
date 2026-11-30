@@ -40,7 +40,7 @@ class UnidadDidacticaController extends Controller
             });
         }
 
-        $query->orderBy($request->input('sort_by', 'ciclo'), $request->input('sort_dir', 'asc'));
+        $this->sortQuery($query, $request, 'ciclo', 'asc');
 
         return UnidadDidacticaResource::collection($query->paginate($request->input('per_page', 15)));
     }

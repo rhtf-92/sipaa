@@ -20,6 +20,10 @@ class MatriculaSeeder extends Seeder
 {
     public function run(): void
     {
+        if (!app()->environment('local', 'testing')) {
+            throw new \LogicException('Este seeder contiene datos de demostración.');
+        }
+
         // Obtener datos necesarios
         $periodoLectivo = PeriodoLectivo::where('activo', true)->first();
         if (!$periodoLectivo) {

@@ -5,6 +5,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useAuthStore } from '../../store/authStore';
 import { Button, Input } from '../../components/ui';
+import { apiMessage } from '../../lib/api';
 
 const loginSchema = z.object({
     email: z.string().email('Email inválido'),
@@ -33,10 +34,9 @@ export function LoginPage() {
 
         try {
             await login(data.email, data.password);
-            navigate('/dashboard');
+            await navigate('/dashboard');
         } catch (err: unknown) {
-            const error = err as { response?: { data?: { message?: string } } };
-            setError(error.response?.data?.message || 'Error al iniciar sesión');
+            setError(apiMessage(err));
         } finally {
             setIsLoading(false);
         }
@@ -55,7 +55,7 @@ export function LoginPage() {
                     {/* Form */}
                     <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
                         {error && (
-                            <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-red-600 text-sm">
+                            <div role="alert" className="p-3 bg-red-50 border border-red-200 rounded-lg text-red-600 text-sm">
                                 {error}
                             </div>
                         )}
@@ -63,6 +63,7 @@ export function LoginPage() {
                         <Input
                             label="Correo electrónico"
                             type="email"
+                            autoComplete="username"
                             placeholder="usuario@ejemplo.com"
                             error={errors.email?.message}
                             {...register('email')}
@@ -71,6 +72,7 @@ export function LoginPage() {
                         <Input
                             label="Contraseña"
                             type="password"
+                            autoComplete="current-password"
                             placeholder="••••••••"
                             error={errors.password?.message}
                             {...register('password')}
@@ -86,15 +88,7 @@ export function LoginPage() {
                         </Button>
                     </form>
 
-                    {/* Footer */}
-                    <div className="mt-6 text-center">
-                        <p className="text-sm text-gray-500">
-                            ¿Olvidaste tu contraseña?{' '}
-                            <a href="#" className="text-blue-600 hover:underline">
-                                Recuperar
-                            </a>
-                        </p>
-                    </div>
+                    <p className="mt-5 text-center text-sm text-gray-600">Si perdiste el acceso, contacta al administrador de tu institución.</p>
                 </div>
 
                 <p className="text-center text-white/70 text-sm mt-6">

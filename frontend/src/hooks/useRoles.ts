@@ -7,7 +7,7 @@ import type {
     PermissionsByModule,
     CreateRoleRequest,
     UpdateRoleRequest,
-    SyncPermissionsRequest
+
 } from '../types/usuarios';
 
 const ROLES_KEY = 'roles';
@@ -76,7 +76,7 @@ export function useCreateRole() {
             return data;
         },
         onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: [ROLES_KEY] });
+            void queryClient.invalidateQueries({ queryKey: [ROLES_KEY] });
         },
     });
 }
@@ -91,7 +91,7 @@ export function useUpdateRole() {
             return data;
         },
         onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: [ROLES_KEY] });
+            void queryClient.invalidateQueries({ queryKey: [ROLES_KEY] });
         },
     });
 }
@@ -106,7 +106,7 @@ export function useDeleteRole() {
             return data;
         },
         onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: [ROLES_KEY] });
+            void queryClient.invalidateQueries({ queryKey: [ROLES_KEY] });
         },
     });
 }
@@ -121,8 +121,8 @@ export function useSyncRolePermissions() {
             return data;
         },
         onSuccess: (_, variables) => {
-            queryClient.invalidateQueries({ queryKey: [ROLES_KEY] });
-            queryClient.invalidateQueries({ queryKey: [ROLES_KEY, variables.roleId, 'permisos'] });
+            void queryClient.invalidateQueries({ queryKey: [ROLES_KEY] });
+            void queryClient.invalidateQueries({ queryKey: [ROLES_KEY, variables.roleId, 'permisos'] });
         },
     });
 }

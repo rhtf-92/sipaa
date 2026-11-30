@@ -6,6 +6,9 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Admision\MetaAdmisionRequest;
 use App\Http\Resources\Admision\MetaAdmisionResource;
 use App\Models\MetaAdmision;
+use App\Models\Postulante;
+use App\Support\AdmissionQuota;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -69,6 +72,7 @@ class MetaAdmisionController extends Controller
             ->where('proceso_admision_id', $request->input('proceso_admision_id'))
             ->where('activo', true)
             ->conVacantes()
+            ->when($request->is('api/public/*'), fn ($q) => $q->whereHas('procesoAdmision', fn ($process) => $process->enInscripciones()))
             ->orderBy('programa_estudio_id')
             ->get();
 
@@ -113,7 +117,17 @@ class MetaAdmisionController extends Controller
 
     public function update(MetaAdmisionRequest $request, MetaAdmision $meta): JsonResponse
     {
-        $meta->update($request->validated());
+        $meta = DB::transaction(function () use ($request, $meta) {
+            $meta = MetaAdmision::query()->lockForUpdate()->findOrFail($meta->id);
+            $data = $request->validated();
+            foreach (AdmissionQuota::FIELDS as $field) {
+                abort_if($data[$field] != $meta->{$field}, 422, 'La asignación del cupo es inmutable.');
+            }
+            abort_if($data['vacantes'] < $meta->vacantes_ocupadas, 422, 'Las vacantes son inferiores a las inscripciones vigentes.');
+            $meta->update($data);
+
+            return $meta;
+        });
 
         return response()->json([
             'message' => 'Meta de admisión actualizada exitosamente.',
@@ -129,13 +143,11 @@ class MetaAdmisionController extends Controller
 
     public function destroy(MetaAdmision $meta): JsonResponse
     {
-        if ($meta->vacantes_ocupadas > 0) {
-            return response()->json([
-                'message' => 'No se puede eliminar la meta porque tiene vacantes ocupadas.',
-            ], 422);
-        }
-
-        $meta->delete();
+        DB::transaction(function () use ($meta) {
+            $meta = MetaAdmision::query()->lockForUpdate()->findOrFail($meta->id);
+            abort_if(Postulante::where($meta->only(AdmissionQuota::FIELDS))->exists(), 409, 'La meta conserva inscripciones.');
+            $meta->delete();
+        });
 
         return response()->json([
             'message' => 'Meta de admisión eliminada exitosamente.',

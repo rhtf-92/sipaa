@@ -37,7 +37,7 @@ class ProcesoAdmisionController extends Controller
         }
 
         $query->withCount(['metasAdmision', 'postulantes']);
-        $query->orderBy($request->input('sort_by', 'fecha_inicio_inscripcion'), $request->input('sort_dir', 'desc'));
+        $this->sortQuery($query, $request, 'fecha_inicio_inscripcion', 'desc');
 
         return ProcesoAdmisionResource::collection($query->paginate($request->input('per_page', 15)));
     }
@@ -48,8 +48,9 @@ class ProcesoAdmisionController extends Controller
     public function activo(): JsonResponse
     {
         $proceso = ProcesoAdmision::with('periodoLectivo')
-            ->where('activo', true)
-            ->where('estado', 'Inscripciones')
+            ->enInscripciones()
+            ->orderByDesc('fecha_inicio_inscripcion')
+            ->orderByDesc('id')
             ->first();
 
         if (!$proceso) {

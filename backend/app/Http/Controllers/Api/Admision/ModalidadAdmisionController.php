@@ -16,6 +16,10 @@ class ModalidadAdmisionController extends Controller
     {
         $query = ModalidadAdmision::query();
 
+        if ($request->is('api/public/*')) {
+            $query->where('activo', true);
+        }
+
         if ($request->has('activo')) {
             $query->where('activo', $request->boolean('activo'));
         }
@@ -36,7 +40,7 @@ class ModalidadAdmisionController extends Controller
             });
         }
 
-        $query->orderBy($request->input('sort_by', 'orden'), $request->input('sort_dir', 'asc'));
+        $this->sortQuery($query, $request, 'orden', 'asc');
 
         return ModalidadAdmisionResource::collection($query->paginate($request->input('per_page', 15)));
     }

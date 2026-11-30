@@ -88,7 +88,11 @@ class Matricula extends Model
     {
         $periodo = PeriodoLectivo::find($periodoId);
         $year = $periodo?->fecha_inicio?->year ?? now()->year;
-        return sprintf('MAT%d%06d', $year, $estudianteId);
+        $base = sprintf('MAT%d%06d', $year, $estudianteId);
+
+        return self::where('codigo_matricula', $base)->where('periodo_lectivo_id', '!=', $periodoId)->exists()
+            ? $base.'-'.$periodoId
+            : $base;
     }
 
     /**

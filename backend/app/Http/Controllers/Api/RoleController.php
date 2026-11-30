@@ -9,6 +9,8 @@ use App\Http\Requests\SyncPermissionsRequest;
 use App\Http\Resources\RoleResource;
 use App\Http\Resources\PermissionResource;
 use App\Models\User;
+use App\Support\RoleAdministration;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Http\Request;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\Models\Permission;
@@ -46,15 +48,16 @@ class RoleController extends Controller
      */
     public function store(StoreRoleRequest $request)
     {
-        $role = Role::create([
-            'name' => $request->name,
-            'guard_name' => 'web',
-        ]);
+        $role = DB::transaction(function () use ($request) {
+            RoleAdministration::lockAdministratorRole();
+            $permissions = $request->input('permissions') ?? [];
+            RoleAdministration::authorizePermissions($request->user(), $permissions);
+            $role = Role::create(['name' => $request->name, 'guard_name' => 'web']);
+            $role->syncPermissions($permissions);
+            RoleAdministration::record('create', $role);
 
-        // Asignar permisos si se proporcionan
-        if ($request->filled('permissions')) {
-            $role->syncPermissions($request->permissions);
-        }
+            return $role;
+        });
 
         $role->load('permissions');
         $role->loadCount(['users', 'permissions']);
@@ -86,18 +89,16 @@ class RoleController extends Controller
      */
     public function update(UpdateRoleRequest $request, int $id)
     {
-        $role = Role::findOrFail($id);
+        $role = DB::transaction(function () use ($request, $id) {
+            RoleAdministration::lockAdministratorRole();
+            $role = Role::findOrFail($id);
+            RoleAdministration::authorize($request->user(), $role);
+            abort_if($role->name === RoleAdministration::ADMIN, 422, 'No se puede editar el rol Super Administrador.');
+            $role->update($request->safe()->only(['name']));
+            RoleAdministration::record('update', $role);
 
-        // Prevenir editar rol Super Administrador
-        if ($role->name === 'Super Administrador') {
-            return response()->json([
-                'message' => 'No se puede editar el rol Super Administrador.',
-            ], 422);
-        }
-
-        $role->update([
-            'name' => $request->name,
-        ]);
+            return $role;
+        });
 
         $role->load('permissions');
         $role->loadCount(['users', 'permissions']);
@@ -115,23 +116,15 @@ class RoleController extends Controller
     {
         $this->authorize('asignar_roles');
 
-        $role = Role::withCount('users')->findOrFail($id);
-
-        // Prevenir eliminar rol Super Administrador
-        if ($role->name === 'Super Administrador') {
-            return response()->json([
-                'message' => 'No se puede eliminar el rol Super Administrador.',
-            ], 422);
-        }
-
-        // Prevenir eliminar rol con usuarios asignados
-        if ($role->users_count > 0) {
-            return response()->json([
-                'message' => "No se puede eliminar el rol porque tiene {$role->users_count} usuario(s) asignado(s).",
-            ], 422);
-        }
-
-        $role->delete();
+        DB::transaction(function () use ($id) {
+            RoleAdministration::lockAdministratorRole();
+            $role = Role::withCount('users')->findOrFail($id);
+            RoleAdministration::authorize(auth()->user(), $role);
+            abort_if($role->name === RoleAdministration::ADMIN, 422, 'No se puede eliminar el rol Super Administrador.');
+            abort_if($role->users_count > 0, 422, 'El rol tiene usuarios asignados.');
+            RoleAdministration::record('delete', $role);
+            $role->delete();
+        });
 
         return response()->json([
             'message' => 'Rol eliminado exitosamente.',
@@ -160,16 +153,17 @@ class RoleController extends Controller
      */
     public function syncPermissions(SyncPermissionsRequest $request, int $id)
     {
-        $role = Role::findOrFail($id);
+        $role = DB::transaction(function () use ($request, $id) {
+            RoleAdministration::lockAdministratorRole();
+            $role = Role::findOrFail($id);
+            RoleAdministration::authorize($request->user(), $role);
+            abort_if($role->name === RoleAdministration::ADMIN, 422, 'No se pueden modificar los permisos del Super Administrador.');
+            RoleAdministration::authorizePermissions($request->user(), $request->permissions);
+            $role->syncPermissions($request->permissions);
+            RoleAdministration::record('permissions', $role);
 
-        // Prevenir modificar permisos de Super Administrador
-        if ($role->name === 'Super Administrador') {
-            return response()->json([
-                'message' => 'No se pueden modificar los permisos del Super Administrador.',
-            ], 422);
-        }
-
-        $role->syncPermissions($request->permissions);
+            return $role;
+        });
         $role->load('permissions');
 
         return response()->json([

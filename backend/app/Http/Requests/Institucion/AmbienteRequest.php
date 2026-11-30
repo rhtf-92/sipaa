@@ -13,7 +13,7 @@ class AmbienteRequest extends FormRequest
 
     public function rules(): array
     {
-        $ambienteId = $this->route('ambiente');
+        $ambienteId = $this->route('ambiente')?->getKey();
 
         return [
             'sede_id' => 'required|exists:sedes,id',

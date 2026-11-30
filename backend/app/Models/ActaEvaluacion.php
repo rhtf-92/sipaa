@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\Folio;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
@@ -58,10 +59,11 @@ class ActaEvaluacion extends Model
     /**
      * Generar número de acta único
      */
-    public static function generarNumeroActa(int $cierrePeriodoId, int $unidadDidacticaId): string
+    public static function generarNumeroActa(int $cierrePeriodoId): string
     {
-        $count = self::whereYear('created_at', now()->year)->count() + 1;
-        return sprintf('ACTA-%d-%04d-%04d', now()->year, $cierrePeriodoId, $count);
+        $year = Folio::year();
+
+        return sprintf('ACTA-%d-%04d-%04d', $year, $cierrePeriodoId, Folio::next("acta:$year"));
     }
 
     /**
@@ -81,7 +83,8 @@ class ActaEvaluacion extends Model
             ->where('cerrado', true)
             ->whereHas('matricula', function ($q) use ($cierre) {
                 $q->where('ciclo', $cierre->ciclo)
-                    ->where('seccion', $cierre->seccion);
+                    ->where('seccion', $cierre->seccion)
+                    ->whereHas('estudiante', fn ($student) => $student->where('programa_estudio_id', $cierre->programa_estudio_id));
             })
             ->orderBy('matricula_id')
             ->get();

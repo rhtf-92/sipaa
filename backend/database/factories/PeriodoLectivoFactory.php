@@ -15,11 +15,9 @@ class PeriodoLectivoFactory extends Factory
         $semestre = fake()->randomElement(['I', 'II']);
 
         return [
-            'codigo' => "{$year}-{$semestre}",
             'nombre' => "Periodo Académico {$year}-{$semestre}",
             'fecha_inicio' => $semestre === 'I' ? "{$year}-03-01" : "{$year}-08-01",
             'fecha_fin' => $semestre === 'I' ? "{$year}-07-31" : "{$year}-12-20",
-            'estado' => 'Activo',
             'activo' => true,
         ];
     }

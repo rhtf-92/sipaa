@@ -17,7 +17,7 @@ class AsistenciaRequest extends FormRequest
             'horario_academico_id' => 'required|exists:horarios_academicos,id',
             'estudiante_id' => 'required|exists:estudiantes,id',
             'matricula_id' => 'required|exists:matriculas,id',
-            'fecha' => 'required|date',
+            'fecha' => 'required|date_format:Y-m-d',
             'estado' => 'required|in:Presente,Ausente,Tardanza,Justificado',
             'observaciones' => 'nullable|string',
         ];

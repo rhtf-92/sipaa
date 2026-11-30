@@ -8,6 +8,7 @@ use App\Http\Resources\Evaluacion\NotaResource;
 use App\Models\Evaluacion;
 use App\Models\Nota;
 use App\Models\PromedioCapacidad;
+use App\Support\AcademicPeriod;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -35,7 +36,7 @@ class NotaController extends Controller
             $query->where('estado', $request->input('estado'));
         }
 
-        $query->orderBy($request->input('sort_by', 'created_at'), $request->input('sort_dir', 'desc'));
+        $this->sortQuery($query, $request, 'created_at', 'desc');
 
         return NotaResource::collection($query->paginate($request->input('per_page', 50)));
     }
@@ -65,34 +66,16 @@ class NotaController extends Controller
             'observaciones' => 'nullable|string',
         ]);
 
-        $evaluacion = Evaluacion::findOrFail($request->input('evaluacion_id'));
+        $nota = DB::transaction(function () use ($request) {
+            $evaluation = Evaluacion::findOrFail($request->input('evaluacion_id'));
+            $period = AcademicPeriod::lock($evaluation->periodo_clase_id);
+            $evaluation->refresh();
+            abort_unless($evaluation->puedeRegistrarNotas(), 422, 'La evaluación no está abierta al registro de notas.');
+            $note = $evaluation->notas()->where('estudiante_id', $request->input('estudiante_id'))->firstOrFail();
+            $this->writeGrade($note, $period, $request->input('nota'), $request->input('observaciones'));
 
-        if (!$evaluacion->puedeRegistrarNotas()) {
-            return response()->json([
-                'message' => 'La evaluación no permite registro de notas en su estado actual.',
-            ], 422);
-        }
-
-        $nota = Nota::where('evaluacion_id', $request->input('evaluacion_id'))
-            ->where('estudiante_id', $request->input('estudiante_id'))
-            ->first();
-
-        if (!$nota) {
-            return response()->json([
-                'message' => 'No existe registro de nota para este estudiante en esta evaluación.',
-            ], 404);
-        }
-
-        $nota->update([
-            'nota' => $request->input('nota'),
-            'observaciones' => $request->input('observaciones'),
-            'estado' => 'Registrada',
-            'registrado_por' => auth()->id(),
-            'fecha_registro' => now(),
-        ]);
-
-        // Actualizar promedio de capacidad si aplica
-        $this->actualizarPromedioCapacidad($nota);
+            return $note;
+        });
 
         return response()->json([
             'message' => 'Nota registrada exitosamente.',
@@ -107,39 +90,26 @@ class NotaController extends Controller
     {
         $request->validate([
             'evaluacion_id' => 'required|exists:evaluaciones,id',
-            'notas' => 'required|array',
-            'notas.*.estudiante_id' => 'required|exists:estudiantes,id',
+            'notas' => 'required|array|max:100',
+            'notas.*.estudiante_id' => 'required|distinct|exists:estudiantes,id',
             'notas.*.nota' => 'required|numeric|min:0|max:20',
             'notas.*.observaciones' => 'nullable|string',
         ]);
 
-        $evaluacion = Evaluacion::findOrFail($request->input('evaluacion_id'));
+        $actualizadas = DB::transaction(function () use ($request) {
+            $evaluation = Evaluacion::findOrFail($request->input('evaluacion_id'));
+            $period = AcademicPeriod::lock($evaluation->periodo_clase_id);
+            $evaluation->refresh();
+            abort_unless($evaluation->puedeRegistrarNotas(), 422, 'La evaluación no está abierta al registro de notas.');
+            $grades = $request->input('notas');
+            $notes = $evaluation->notas()->whereIn('estudiante_id', array_column($grades, 'estudiante_id'))->get()->keyBy('estudiante_id');
+            abort_unless($notes->count() === count($grades), 422, 'Hay estudiantes sin registro en esta evaluación.');
 
-        if (!$evaluacion->puedeRegistrarNotas()) {
-            return response()->json([
-                'message' => 'La evaluación no permite registro de notas en su estado actual.',
-            ], 422);
-        }
-
-        $actualizadas = 0;
-        DB::transaction(function () use ($request, &$actualizadas) {
-            foreach ($request->input('notas') as $notaData) {
-                $nota = Nota::where('evaluacion_id', $request->input('evaluacion_id'))
-                    ->where('estudiante_id', $notaData['estudiante_id'])
-                    ->first();
-
-                if ($nota) {
-                    $nota->update([
-                        'nota' => $notaData['nota'],
-                        'observaciones' => $notaData['observaciones'] ?? null,
-                        'estado' => 'Registrada',
-                        'registrado_por' => auth()->id(),
-                        'fecha_registro' => now(),
-                    ]);
-                    $this->actualizarPromedioCapacidad($nota);
-                    $actualizadas++;
-                }
+            foreach ($grades as $grade) {
+                $this->writeGrade($notes->get($grade['estudiante_id']), $period, $grade['nota'], $grade['observaciones'] ?? null);
             }
+
+            return count($grades);
         });
 
         return response()->json([
@@ -165,17 +135,52 @@ class NotaController extends Controller
             'observaciones' => 'required|string',
         ]);
 
-        $nota->update([
-            'estado' => 'Justificada',
-            'observaciones' => $request->input('observaciones'),
-            'registrado_por' => auth()->id(),
-            'fecha_registro' => now(),
-        ]);
+        DB::transaction(function () use ($request, $nota) {
+            $period = AcademicPeriod::lock($nota->evaluacion->periodo_clase_id);
+            $nota->refresh();
+            abort_unless($nota->evaluacion->puedeRegistrarNotas(), 422, 'La evaluación no está abierta.');
+            $this->ensureWritable($nota, $period);
+            $nota->update([
+                'nota' => null,
+                'estado' => 'Justificada',
+                'observaciones' => $request->input('observaciones'),
+                'registrado_por' => auth()->id(),
+                'fecha_registro' => now(),
+            ]);
+            $this->actualizarPromedioCapacidad($nota);
+            AcademicPeriod::record('nota.justificar', $nota->id);
+        });
 
         return response()->json([
             'message' => 'Nota justificada exitosamente.',
             'data' => new NotaResource($nota),
         ]);
+    }
+
+    private function writeGrade(Nota $note, \App\Models\PeriodoClase $period, float $value, ?string $observations): void
+    {
+        $this->ensureWritable($note, $period);
+        abort_if($value > $note->evaluacion->nota_maxima, 422, 'La nota supera el máximo de la evaluación.');
+        $note->update([
+            'nota' => $value,
+            'observaciones' => $observations,
+            'estado' => 'Registrada',
+            'registrado_por' => auth()->id(),
+            'fecha_registro' => now(),
+        ]);
+        $this->actualizarPromedioCapacidad($note);
+        AcademicPeriod::record('nota.registrar', $note->id);
+    }
+
+    private function ensureWritable(Nota $note, \App\Models\PeriodoClase $period): void
+    {
+        AcademicPeriod::forEnrollment($period, $note->matricula);
+        abort_if(\App\Models\NotaFinal::where([
+            'periodo_clase_id' => $period->id,
+            'matricula_id' => $note->matricula_id,
+            'unidad_didactica_id' => $note->evaluacion->unidad_didactica_id,
+            'cerrado' => true,
+        ])->exists(), 409, 'La nota final de esta unidad ya está cerrada.');
     }
 
     /**
