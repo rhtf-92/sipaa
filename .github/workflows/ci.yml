@@ -115,7 +115,7 @@ jobs:
         run: docker build --pull -f deploy/${{ matrix.component }}.Dockerfile -t sipaa-${{ matrix.component }}:ci .
       - name: Scan repository for secrets
         if: matrix.component == 'php'
-        uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8 # v0.36.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: fs
           version: v0.76.2
@@ -123,7 +123,7 @@ jobs:
           scanners: secret
           exit-code: "1"
       - name: Scan release image
-        uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8 # v0.36.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: sipaa-${{ matrix.component }}:ci
           version: v0.76.2
@@ -132,7 +132,7 @@ jobs:
           exit-code: "1"
       - name: Generate release SBOM
         if: always()
-        uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8 # v0.36.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: sipaa-${{ matrix.component }}:ci
           version: v0.76.2
