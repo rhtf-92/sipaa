@@ -2,7 +2,6 @@
 
 namespace App\Http\Requests\Planificacion;
 
-use App\Models\HorarioAcademico;
 use Illuminate\Foundation\Http\FormRequest;
 
 class HorarioAcademicoRequest extends FormRequest
@@ -48,34 +47,5 @@ class HorarioAcademicoRequest extends FormRequest
             'hora_fin.required' => 'La hora de fin es obligatoria.',
             'hora_fin.after' => 'La hora de fin debe ser posterior a la hora de inicio.',
         ];
-    }
-
-    /**
-     * Validación adicional para conflictos de horario
-     */
-    public function withValidator($validator)
-    {
-        $validator->after(function ($validator) {
-            if ($validator->errors()->any()) {
-                return;
-            }
-
-            $horarioId = $this->route('horario_academico')?->id;
-            $docenteId = $this->input('docente_id');
-            $ambienteId = $this->input('ambiente_id');
-            $dia = $this->input('dia_semana');
-            $horaInicio = $this->input('hora_inicio');
-            $horaFin = $this->input('hora_fin');
-
-            // Verificar conflicto de docente
-            if (HorarioAcademico::tieneConflictoDocente($docenteId, $dia, $horaInicio, $horaFin, $horarioId)) {
-                $validator->errors()->add('docente_id', 'El docente ya tiene un horario asignado en ese horario.');
-            }
-
-            // Verificar conflicto de ambiente
-            if (HorarioAcademico::tieneConflictoAmbiente($ambienteId, $dia, $horaInicio, $horaFin, $horarioId)) {
-                $validator->errors()->add('ambiente_id', 'El ambiente ya está ocupado en ese horario.');
-            }
-        });
     }
 }

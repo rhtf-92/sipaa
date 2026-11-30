@@ -7,8 +7,10 @@ use App\Http\Requests\StoreUserRequest;
 use App\Http\Requests\UpdateUserRequest;
 use App\Http\Resources\UserResource;
 use App\Models\User;
+use App\Support\RoleAdministration;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\DB;
+use Spatie\Permission\Models\Role;
 
 class UserController extends Controller
 {
@@ -38,9 +40,7 @@ class UserController extends Controller
         }
 
         // Ordenamiento
-        $sortBy = $request->get('sort_by', 'created_at');
-        $sortOrder = $request->get('sort_order', 'desc');
-        $query->orderBy($sortBy, $sortOrder);
+        $this->sortQuery($query, $request, 'created_at', 'desc', 'sort_order');
 
         $perPage = $request->get('per_page', 15);
         $users = $query->paginate($perPage);
@@ -53,17 +53,23 @@ class UserController extends Controller
      */
     public function store(StoreUserRequest $request)
     {
-        $user = User::create([
-            'name' => $request->name,
-            'email' => $request->email,
-            'password' => Hash::make($request->password),
-            'email_verified_at' => now(),
-        ]);
+        $user = DB::transaction(function () use ($request) {
+            RoleAdministration::lockAdministratorRole();
+            $role = null;
+            if ($request->filled('role')) {
+                $this->authorize('asignar_roles');
+                $role = Role::findByName($request->role, 'web');
+                RoleAdministration::authorize($request->user(), $role);
+            }
 
-        // Asignar rol si se proporciona
-        if ($request->filled('role')) {
-            $user->assignRole($request->role);
-        }
+            $user = User::create($request->safe()->only(['name', 'email', 'password']));
+            if ($role) {
+                $user->assignRole($role);
+                RoleAdministration::record('assign', $user);
+            }
+
+            return $user;
+        });
 
         $user->load('roles');
 
@@ -92,15 +98,20 @@ class UserController extends Controller
      */
     public function update(UpdateUserRequest $request, int $id)
     {
-        $user = User::findOrFail($id);
+        $user = DB::transaction(function () use ($request, $id) {
+            RoleAdministration::lockAdministratorRole();
+            $user = User::findOrFail($id);
+            RoleAdministration::authorize($request->user(), $user);
+            $data = $request->safe()->only(['name', 'email']);
+            if ($request->filled('password')) {
+                $data['password'] = $request->password;
+                $user->tokens()->delete();
+                DB::table('sessions')->where('user_id', $user->id)->delete();
+            }
+            $user->update($data);
 
-        $data = $request->only(['name', 'email']);
-
-        if ($request->filled('password')) {
-            $data['password'] = Hash::make($request->password);
-        }
-
-        $user->update($data);
+            return $user;
+        });
         $user->load('roles');
 
         return response()->json([
@@ -116,26 +127,16 @@ class UserController extends Controller
     {
         $this->authorize('eliminar_usuarios');
 
-        $user = User::findOrFail($id);
-
-        // Prevenir eliminar al propio usuario
-        if ($user->id === auth()->id()) {
-            return response()->json([
-                'message' => 'No puede eliminarse a sí mismo.',
-            ], 422);
-        }
-
-        // Prevenir eliminar Super Administrador si es el único
-        if ($user->hasRole('Super Administrador')) {
-            $adminCount = User::role('Super Administrador')->count();
-            if ($adminCount <= 1) {
-                return response()->json([
-                    'message' => 'No se puede eliminar el único Super Administrador.',
-                ], 422);
-            }
-        }
-
-        $user->delete();
+        DB::transaction(function () use ($id) {
+            RoleAdministration::lockAdministratorRole();
+            $user = User::findOrFail($id);
+            RoleAdministration::authorize(auth()->user(), $user);
+            abort_if($user->id === auth()->id(), 422, 'No puede eliminarse a sí mismo.');
+            RoleAdministration::protectLastAdministrator($user);
+            $user->tokens()->delete();
+            DB::table('sessions')->where('user_id', $user->id)->delete();
+            $user->delete();
+        });
 
         return response()->json([
             'message' => 'Usuario eliminado exitosamente.',
@@ -153,10 +154,20 @@ class UserController extends Controller
             'role' => ['required', 'string', 'exists:roles,name'],
         ]);
 
-        $user = User::findOrFail($id);
+        $user = DB::transaction(function () use ($request, $id) {
+            RoleAdministration::lockAdministratorRole();
+            $user = User::findOrFail($id);
+            $role = Role::findByName($request->role, 'web');
+            RoleAdministration::authorize($request->user(), $user);
+            RoleAdministration::authorize($request->user(), $role);
+            if ($role->name !== RoleAdministration::ADMIN) {
+                RoleAdministration::protectLastAdministrator($user);
+            }
+            $user->syncRoles([$role]);
+            RoleAdministration::record('assign', $user);
 
-        // Sincronizar rol (reemplaza el anterior)
-        $user->syncRoles([$request->role]);
+            return $user;
+        });
         $user->load('roles');
 
         return response()->json([
@@ -176,19 +187,20 @@ class UserController extends Controller
             'role' => ['required', 'string', 'exists:roles,name'],
         ]);
 
-        $user = User::findOrFail($id);
-
-        // Prevenir quitar Super Administrador si es el único
-        if ($request->role === 'Super Administrador') {
-            $adminCount = User::role('Super Administrador')->count();
-            if ($adminCount <= 1 && $user->hasRole('Super Administrador')) {
-                return response()->json([
-                    'message' => 'No se puede revocar el rol del único Super Administrador.',
-                ], 422);
+        $user = DB::transaction(function () use ($request, $id) {
+            RoleAdministration::lockAdministratorRole();
+            $user = User::findOrFail($id);
+            $role = Role::findByName($request->role, 'web');
+            RoleAdministration::authorize($request->user(), $user);
+            RoleAdministration::authorize($request->user(), $role);
+            if ($role->name === RoleAdministration::ADMIN) {
+                RoleAdministration::protectLastAdministrator($user);
             }
-        }
+            $user->removeRole($role);
+            RoleAdministration::record('revoke', $user);
 
-        $user->removeRole($request->role);
+            return $user;
+        });
         $user->load('roles');
 
         return response()->json([

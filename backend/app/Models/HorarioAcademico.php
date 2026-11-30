@@ -36,6 +36,11 @@ class HorarioAcademico extends Model
     /**
      * Relación: Pertenece a un periodo de clase
      */
+    public function asistencias()
+    {
+        return $this->hasMany(Asistencia::class);
+    }
+
     public function periodoClase()
     {
         return $this->belongsTo(PeriodoClase::class, 'periodo_clase_id');

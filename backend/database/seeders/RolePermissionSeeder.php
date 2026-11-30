@@ -237,6 +237,7 @@ class RolePermissionSeeder extends Seeder
             'ver_procesos_admision',
             'ver_metas_admision',
             'ver_postulantes',
+            'ver_matriculas',
             // Evaluación completa
             'ver_evaluaciones',
             'crear_evaluaciones',
@@ -261,6 +262,9 @@ class RolePermissionSeeder extends Seeder
             'ver_periodos',
             'ver_turnos',
             'ver_ambientes',
+            'ver_periodos_clases',
+            'ver_unidades_didacticas',
+            'ver_horarios',
             // Admisión completa
             'ver_modalidades',
             'ver_procesos_admision',
@@ -296,6 +300,8 @@ class RolePermissionSeeder extends Seeder
             'ver_periodos',
             'ver_turnos',
             'ver_ambientes',
+            'ver_periodos_clases',
+            'ver_docentes',
             'ver_horarios',
             'ver_unidades_didacticas',
             // Evaluación

@@ -1,13 +1,11 @@
 import { Outlet } from 'react-router-dom';
 import { Sidebar } from './Sidebar';
-import { GlobalSearch } from './GlobalSearch';
-import { NotificationBell } from './NotificationBell';
 import { useAuthStore } from '../../store/authStore';
 import { User, ChevronDown, LogOut, Settings } from 'lucide-react';
 import { useState } from 'react';
 
 export function DashboardLayout() {
-    const { user, logout } = useAuthStore();
+    const { user, logout, hasPermission } = useAuthStore();
     const [showUserMenu, setShowUserMenu] = useState(false);
 
     return (
@@ -18,11 +16,11 @@ export function DashboardLayout() {
                 {/* Header */}
                 <header className="h-16 bg-white border-b border-gray-200 flex items-center justify-between px-6 sticky top-0 z-30">
                     <div className="flex items-center gap-4 flex-1">
-                        <GlobalSearch />
+
                     </div>
 
                     <div className="flex items-center gap-3">
-                        <NotificationBell />
+
 
                         {/* User Menu */}
                         <div className="relative">
@@ -52,15 +50,15 @@ export function DashboardLayout() {
                                     />
                                     <div className="absolute right-0 mt-2 w-48 bg-white rounded-xl shadow-xl border border-gray-200 z-50 animate-scale-in">
                                         <div className="py-2">
-                                            <a
+                                            {hasPermission('ver_usuarios') && <a
                                                 href="/configuracion"
                                                 className="flex items-center gap-2 px-4 py-2 text-gray-700 hover:bg-gray-50"
                                             >
                                                 <Settings size={16} />
                                                 Configuración
-                                            </a>
+                                            </a>}
                                             <button
-                                                onClick={() => logout()}
+                                                onClick={() => { void logout().catch(() => undefined); }}
                                                 className="w-full flex items-center gap-2 px-4 py-2 text-red-600 hover:bg-red-50"
                                             >
                                                 <LogOut size={16} />

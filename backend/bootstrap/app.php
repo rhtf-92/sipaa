@@ -16,11 +16,22 @@ return Application::configure(basePath: dirname(__DIR__))
         then: function () {
             // Configurar Rate Limiting
             RateLimiter::for('api', function (Request $request) {
-                return Limit::perMinute(60)->by($request->user()?->id ?: $request->ip());
+                $userId = $request->user()?->getAuthIdentifier();
+
+                return $userId
+                    ? Limit::perMinute(120)->by('user:'.$userId)
+                    : Limit::perMinute(60)->by('ip:'.$request->ip());
             });
 
-            RateLimiter::for('auth', function (Request $request) {
-                return Limit::perMinute(10)->by($request->ip());
+            RateLimiter::for('login', function (Request $request) {
+                $ip = $request->ip();
+                $email = $request->input('email');
+                $email = is_string($email) ? strtolower(trim(substr($email, 0, 255))) : '';
+
+                return [
+                    Limit::perMinute(20)->by('ip:'.$ip),
+                    Limit::perMinute(5)->by('account:'.hash('sha256', $email).'|'.$ip),
+                ];
             });
 
             RateLimiter::for('public', function (Request $request) {
@@ -29,21 +40,24 @@ return Application::configure(basePath: dirname(__DIR__))
         },
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        // Aliases de middleware
-        $middleware->alias([
-            'permission' => \App\Http\Middleware\CheckPermission::class,
-        ]);
+        $middleware->statefulApi();
+        $middleware->api(append: [\App\Http\Middleware\ValidateApiQuery::class]);
+        $middleware->alias(['academic' => \App\Http\Middleware\AcademicAccess::class]);
+        $middleware->appendToPriorityList(
+            \Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests::class,
+            \App\Http\Middleware\AcademicAccess::class,
+        );
 
         // Configurar Sanctum para redirigir a respuesta JSON en API
         $middleware->redirectGuestsTo(function (Request $request) {
             if ($request->expectsJson() || $request->is('api/*')) {
                 abort(401, 'No autenticado.');
             }
-            return route('login');
+            return '/login';
         });
 
         // Throttle para rutas API
-        $middleware->throttleApi('60,1');
+        $middleware->throttleApi();
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         // Manejar excepciones de autenticación para API

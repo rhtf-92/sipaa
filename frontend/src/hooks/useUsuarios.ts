@@ -6,7 +6,7 @@ import type {
     UserStatistics,
     CreateUserRequest,
     UpdateUserRequest,
-    AssignRoleRequest
+
 } from '../types/usuarios';
 
 const USUARIOS_KEY = 'usuarios';
@@ -64,7 +64,7 @@ export function useCreateUsuario() {
             return data;
         },
         onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: [USUARIOS_KEY] });
+            void queryClient.invalidateQueries({ queryKey: [USUARIOS_KEY] });
         },
     });
 }
@@ -79,7 +79,7 @@ export function useUpdateUsuario() {
             return data;
         },
         onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: [USUARIOS_KEY] });
+            void queryClient.invalidateQueries({ queryKey: [USUARIOS_KEY] });
         },
     });
 }
@@ -94,7 +94,7 @@ export function useDeleteUsuario() {
             return data;
         },
         onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: [USUARIOS_KEY] });
+            void queryClient.invalidateQueries({ queryKey: [USUARIOS_KEY] });
         },
     });
 }
@@ -109,7 +109,7 @@ export function useAssignRole() {
             return data;
         },
         onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: [USUARIOS_KEY] });
+            void queryClient.invalidateQueries({ queryKey: [USUARIOS_KEY] });
         },
     });
 }
@@ -124,7 +124,7 @@ export function useRevokeRole() {
             return data;
         },
         onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: [USUARIOS_KEY] });
+            void queryClient.invalidateQueries({ queryKey: [USUARIOS_KEY] });
         },
     });
 }

@@ -1,37 +1,8 @@
-import { useState, useEffect, createContext, useContext, useCallback } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import type { ReactNode } from 'react';
 import { X, CheckCircle, AlertTriangle, AlertCircle, Info } from 'lucide-react';
 
-// Tipos de toast
-type ToastType = 'success' | 'error' | 'warning' | 'info';
-
-interface Toast {
-    id: string;
-    type: ToastType;
-    title: string;
-    message?: string;
-    duration?: number;
-}
-
-interface ToastContextType {
-    toasts: Toast[];
-    addToast: (toast: Omit<Toast, 'id'>) => void;
-    removeToast: (id: string) => void;
-    success: (title: string, message?: string) => void;
-    error: (title: string, message?: string) => void;
-    warning: (title: string, message?: string) => void;
-    info: (title: string, message?: string) => void;
-}
-
-const ToastContext = createContext<ToastContextType | undefined>(undefined);
-
-export function useToast() {
-    const context = useContext(ToastContext);
-    if (!context) {
-        throw new Error('useToast must be used within a ToastProvider');
-    }
-    return context;
-}
+import { ToastContext, type Toast } from './toastContext';
 
 function ToastItem({ toast, onRemove }: { toast: Toast; onRemove: () => void }) {
     useEffect(() => {
@@ -70,6 +41,7 @@ function ToastItem({ toast, onRemove }: { toast: Toast; onRemove: () => void }) 
             </div>
             <button
                 onClick={onRemove}
+                aria-label="Cerrar notificación"
                 className="p-1 hover:bg-gray-200 rounded transition-colors"
             >
                 <X size={16} className="text-gray-500" />

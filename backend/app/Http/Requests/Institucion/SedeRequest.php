@@ -21,7 +21,7 @@ class SedeRequest extends FormRequest
      */
     public function rules(): array
     {
-        $sedeId = $this->route('sede');
+        $sedeId = $this->route('sede')?->getKey();
         
         return [
             'nombre' => 'required|string|max:255',

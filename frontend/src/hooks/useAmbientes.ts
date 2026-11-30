@@ -52,7 +52,7 @@ export function useCreateAmbiente() {
             return response.data.data;
         },
         onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: [QUERY_KEY] });
+            void queryClient.invalidateQueries({ queryKey: [QUERY_KEY] });
         },
     });
 }
@@ -66,7 +66,7 @@ export function useUpdateAmbiente() {
             return response.data.data;
         },
         onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: [QUERY_KEY] });
+            void queryClient.invalidateQueries({ queryKey: [QUERY_KEY] });
         },
     });
 }
@@ -79,7 +79,7 @@ export function useDeleteAmbiente() {
             await api.delete(`/institucion/ambientes/${id}`);
         },
         onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: [QUERY_KEY] });
+            void queryClient.invalidateQueries({ queryKey: [QUERY_KEY] });
         },
     });
 }

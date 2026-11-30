@@ -13,7 +13,7 @@ class PeriodoClaseRequest extends FormRequest
 
     public function rules(): array
     {
-        $periodoClaseId = $this->route('periodo_clase');
+        $periodoClaseId = $this->route('periodo_clase')?->getKey();
 
         return [
             'periodo_lectivo_id' => 'required|exists:periodos_lectivos,id',

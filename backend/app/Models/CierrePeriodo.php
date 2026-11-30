@@ -86,7 +86,7 @@ class CierrePeriodo extends Model
         $this->desaprobados = $notasFinales->where('situacion', 'Desaprobado')->count();
         $this->retirados = $notasFinales->where('situacion', 'Retirado')->count();
         $this->promedio_general = $notasFinales->whereNotNull('nota_final')->avg('nota_final');
-        $this->promedio_general = $this->promedio_general ? round($this->promedio_general, 2) : null;
+        $this->promedio_general = $this->promedio_general !== null ? round($this->promedio_general, 2) : null;
         $this->save();
     }
 

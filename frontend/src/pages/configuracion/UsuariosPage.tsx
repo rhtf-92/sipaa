@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Users, Plus, Search, Edit2, Trash2, Shield, Mail, Calendar, X, Save } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle, Button, Modal, Input, Badge } from '../../components/ui';
-import { useToast } from '../../components/ui/Toast';
+import { useToast } from '../../components/ui/toastContext';
 import { useConfirm } from '../../hooks/useConfirm';
 import {
     useUsuarios,

@@ -7,7 +7,9 @@ use App\Http\Resources\Evaluacion\CierrePeriodoResource;
 use App\Models\ActaEvaluacion;
 use App\Models\CierrePeriodo;
 use App\Models\NotaFinal;
-use App\Models\UnidadDidactica;
+use App\Models\HorarioAcademico;
+use App\Support\AcademicPeriod;
+use App\Support\EvaluationRoster;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -36,7 +38,7 @@ class CierrePeriodoController extends Controller
         }
 
         $query->withCount('actas');
-        $query->orderBy($request->input('sort_by', 'fecha_cierre'), $request->input('sort_dir', 'desc'));
+        $this->sortQuery($query, $request, 'fecha_cierre', 'desc');
 
         return CierrePeriodoResource::collection($query->paginate($request->input('per_page', 15)));
     }
@@ -46,6 +48,8 @@ class CierrePeriodoController extends Controller
      */
     public function iniciar(Request $request): JsonResponse
     {
+        abort_unless(config('sipaa.cierre_habilitado'), 403, 'El cierre académico está pendiente de aprobación.');
+
         $request->validate([
             'periodo_clase_id' => 'required|exists:periodos_clases,id',
             'programa_estudio_id' => 'required|exists:programas_estudio,id',
@@ -53,27 +57,19 @@ class CierrePeriodoController extends Controller
             'seccion' => 'string|max:10',
         ]);
 
-        // Verificar si ya existe
-        $existe = CierrePeriodo::where('periodo_clase_id', $request->input('periodo_clase_id'))
-            ->where('programa_estudio_id', $request->input('programa_estudio_id'))
-            ->where('ciclo', $request->input('ciclo'))
-            ->where('seccion', $request->input('seccion', 'A'))
-            ->exists();
+        $data = $request->only('periodo_clase_id', 'programa_estudio_id', 'ciclo');
+        $data['seccion'] = $request->input('seccion', 'A');
+        $cierre = DB::transaction(function () use ($data) {
+            AcademicPeriod::lock($data['periodo_clase_id']);
+            abort_if(CierrePeriodo::where($data)->exists(), 409, 'Ya existe un cierre para este grupo.');
+            $cierre = CierrePeriodo::create($data + [
+                'fecha_cierre' => now('America/Lima')->toDateString(),
+                'estado' => 'EnProceso',
+            ]);
+            AcademicPeriod::record('cierre.iniciar', $cierre->id);
 
-        if ($existe) {
-            return response()->json([
-                'message' => 'Ya existe un cierre de periodo para esta combinación.',
-            ], 422);
-        }
-
-        $cierre = CierrePeriodo::create([
-            'periodo_clase_id' => $request->input('periodo_clase_id'),
-            'programa_estudio_id' => $request->input('programa_estudio_id'),
-            'ciclo' => $request->input('ciclo'),
-            'seccion' => $request->input('seccion', 'A'),
-            'fecha_cierre' => now(),
-            'estado' => 'EnProceso',
-        ]);
+            return $cierre;
+        });
 
         return response()->json([
             'message' => 'Cierre de periodo iniciado exitosamente.',
@@ -86,39 +82,36 @@ class CierrePeriodoController extends Controller
      */
     public function procesar(CierrePeriodo $cierrePeriodo): JsonResponse
     {
-        if ($cierrePeriodo->estado === 'Cerrado') {
-            return response()->json([
-                'message' => 'Este cierre de periodo ya está finalizado.',
-            ], 422);
-        }
+        abort_unless(config('sipaa.cierre_habilitado'), 403, 'El cierre académico está pendiente de aprobación.');
+        $cierrePeriodo = DB::transaction(function () use ($cierrePeriodo) {
+            $period = AcademicPeriod::lock($cierrePeriodo->periodo_clase_id);
+            $cierre = CierrePeriodo::query()->lockForUpdate()->findOrFail($cierrePeriodo->id);
+            if ($cierre->estado === 'Cerrado') {
+                return $cierre;
+            }
+            abort_unless($cierre->estado === 'EnProceso', 409, 'El cierre no está en proceso.');
 
-        // Verificar que todas las notas estén cerradas
-        $notasPendientes = NotaFinal::where('periodo_clase_id', $cierrePeriodo->periodo_clase_id)
-            ->where('cerrado', false)
-            ->whereHas('matricula', function ($q) use ($cierrePeriodo) {
-                $q->where('ciclo', $cierrePeriodo->ciclo)
-                    ->where('seccion', $cierrePeriodo->seccion)
-                    ->whereHas('estudiante', fn($e) => $e->where('programa_estudio_id', $cierrePeriodo->programa_estudio_id));
-            })
-            ->count();
+            $expected = AcademicPeriod::details($period, $cierre->programa_estudio_id, $cierre->ciclo, $cierre->seccion);
+            abort_unless($expected->exists(), 422, 'No hay matrículas con unidades habilitadas para este cierre.');
+            $missing = (clone $expected)->whereNotExists(
+                NotaFinal::query()->selectRaw('1')
+                    ->whereColumn('notas_finales.matricula_id', 'detalle_matriculas.matricula_id')
+                    ->whereColumn('notas_finales.unidad_didactica_id', 'detalle_matriculas.unidad_didactica_id')
+                    ->where('periodo_clase_id', $period->id)->where('cerrado', true)->whereNotNull('nota_final')
+                    ->toBase()
+            )->count();
+            abort_if($missing > 0, 422, "Faltan {$missing} notas finales cerradas.");
+            foreach ((clone $expected)->with('matricula.estudiante')->lazyById() as $detail) {
+                abort_if(EvaluationRoster::isIncomplete($detail, $period->id), 422,
+                    'Hay calificaciones pendientes o faltantes. Concilie las evaluaciones antes de emitir las actas.');
+            }
 
-        if ($notasPendientes > 0) {
-            return response()->json([
-                'message' => "Hay {$notasPendientes} notas finales pendientes de cerrar.",
-            ], 422);
-        }
+            $cierre->calcularEstadisticas();
+            $this->generarActas($cierre, $expected->distinct()->pluck('unidad_didactica_id'));
+            $cierre->update(['estado' => 'Cerrado', 'cerrado_por' => auth()->id()]);
+            AcademicPeriod::record('cierre.procesar', $cierre->id);
 
-        DB::transaction(function () use ($cierrePeriodo) {
-            // Calcular estadísticas
-            $cierrePeriodo->calcularEstadisticas();
-
-            // Generar actas de evaluación
-            $this->generarActas($cierrePeriodo);
-
-            $cierrePeriodo->update([
-                'estado' => 'Cerrado',
-                'cerrado_por' => auth()->id(),
-            ]);
+            return $cierre;
         });
 
         return response()->json([
@@ -139,14 +132,17 @@ class CierrePeriodoController extends Controller
      */
     public function anular(CierrePeriodo $cierrePeriodo): JsonResponse
     {
-        if ($cierrePeriodo->estado === 'Anulado') {
-            return response()->json([
-                'message' => 'Este cierre ya está anulado.',
-            ], 422);
-        }
+        abort_unless(config('sipaa.cierre_habilitado'), 403, 'El cierre académico está pendiente de aprobación.');
 
-        $cierrePeriodo->update(['estado' => 'Anulado']);
-        $cierrePeriodo->actas()->update(['estado' => 'Anulada']);
+        DB::transaction(function () use ($cierrePeriodo) {
+            AcademicPeriod::lock($cierrePeriodo->periodo_clase_id);
+            $cierre = CierrePeriodo::query()->lockForUpdate()->findOrFail($cierrePeriodo->id);
+            if ($cierre->estado !== 'Anulado') {
+                $cierre->update(['estado' => 'Anulado']);
+                $cierre->actas()->update(['estado' => 'Anulada']);
+                AcademicPeriod::record('cierre.anular', $cierre->id);
+            }
+        });
 
         return response()->json([
             'message' => 'Cierre de periodo anulado exitosamente.',
@@ -174,35 +170,26 @@ class CierrePeriodoController extends Controller
     /**
      * Generar actas de evaluación
      */
-    private function generarActas(CierrePeriodo $cierrePeriodo): void
+    private function generarActas(CierrePeriodo $cierre, iterable $units): void
     {
-        // Obtener unidades didácticas del ciclo
-        $unidades = UnidadDidactica::whereHas('planEstudio', function ($q) use ($cierrePeriodo) {
-            $q->where('programa_estudio_id', $cierrePeriodo->programa_estudio_id)->where('activo', true);
-        })
-            ->where('ciclo', $cierrePeriodo->ciclo)
-            ->where('activo', true)
-            ->get();
+        foreach ($units as $unit) {
+            $teachers = HorarioAcademico::where([
+                'periodo_clase_id' => $cierre->periodo_clase_id,
+                'programa_estudio_id' => $cierre->programa_estudio_id,
+                'unidad_didactica_id' => $unit,
+                'ciclo' => $cierre->ciclo,
+                'seccion' => $cierre->seccion,
+                'activo' => true,
+            ])->distinct()->pluck('docente_id');
+            abort_unless($teachers->count() === 1, 422, "La unidad {$unit} necesita un docente inequívoco para emitir el acta.");
 
-        foreach ($unidades as $unidad) {
-            // Obtener docente asignado (del horario)
-            $horario = $unidad->horariosAcademicos()
-                ->where('ciclo', $cierrePeriodo->ciclo)
-                ->where('seccion', $cierrePeriodo->seccion)
-                ->first();
-
-            if (!$horario)
-                continue;
-
-            $acta = ActaEvaluacion::create([
-                'cierre_periodo_id' => $cierrePeriodo->id,
-                'unidad_didactica_id' => $unidad->id,
-                'docente_id' => $horario->docente_id,
-                'numero_acta' => ActaEvaluacion::generarNumeroActa($cierrePeriodo->id, $unidad->id),
-                'fecha_generacion' => now(),
+            $acta = $cierre->actas()->create([
+                'unidad_didactica_id' => $unit,
+                'docente_id' => $teachers->first(),
+                'numero_acta' => ActaEvaluacion::generarNumeroActa($cierre->id),
+                'fecha_generacion' => now('America/Lima')->toDateString(),
                 'estado' => 'Generada',
             ]);
-
             $acta->generarContenido();
         }
     }

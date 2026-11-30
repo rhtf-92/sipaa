@@ -1,6 +1,6 @@
 import { cn } from '../../lib/utils';
 import type { InputHTMLAttributes } from 'react';
-import { forwardRef } from 'react';
+import { forwardRef, useId } from 'react';
 
 export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
     label?: string;
@@ -9,15 +9,21 @@ export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
 }
 
 const Input = forwardRef<HTMLInputElement, InputProps>(
-    ({ className, label, error, helperText, type = 'text', ...props }, ref) => {
+    ({ className, label, error, helperText, id, type = 'text', ...props }, ref) => {
+        const generatedId = useId();
+        const inputId = id ?? generatedId;
+        const descriptionId = error || helperText ? inputId + '-description' : undefined;
         return (
             <div className="w-full">
                 {label && (
-                    <label className="block text-sm font-medium text-gray-700 mb-1">
+                    <label htmlFor={inputId} className="block text-sm font-medium text-gray-700 mb-1">
                         {label}
                     </label>
                 )}
                 <input
+                    id={inputId}
+                    aria-invalid={error ? true : undefined}
+                    aria-describedby={descriptionId}
                     type={type}
                     ref={ref}
                     className={cn(
@@ -31,8 +37,8 @@ const Input = forwardRef<HTMLInputElement, InputProps>(
                     )}
                     {...props}
                 />
-                {error && <p className="mt-1 text-sm text-red-600">{error}</p>}
-                {helperText && !error && <p className="mt-1 text-sm text-gray-500">{helperText}</p>}
+                {error && <p id={descriptionId} role="alert" className="mt-1 text-sm text-red-600">{error}</p>}
+                {helperText && !error && <p id={descriptionId} className="mt-1 text-sm text-gray-500">{helperText}</p>}
             </div>
         );
     }

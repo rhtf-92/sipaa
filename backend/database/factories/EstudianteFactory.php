@@ -29,9 +29,10 @@ class EstudianteFactory extends Factory
             'sexo' => fake()->randomElement(['M', 'F']),
             'fecha_nacimiento' => fake()->dateTimeBetween('-30 years', '-18 years'),
             'email' => fake()->unique()->safeEmail(),
-            'celular' => fake()->numerify('9########'),
+             'telefono' => fake()->numerify('9########'),
             'ciclo_actual' => fake()->numberBetween(1, 6),
             'fecha_ingreso' => now(),
+            'anio_ingreso' => now()->year,
             'estado' => 'Activo',
             'activo' => true,
         ];

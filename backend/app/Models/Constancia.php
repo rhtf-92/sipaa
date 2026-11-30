@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\Folio;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
@@ -64,8 +65,9 @@ class Constancia extends Model
             'Ficha de Matrícula' => 'FM',
             default => 'DOC',
         };
-        $count = self::whereYear('created_at', now()->year)->count() + 1;
-        return sprintf('%s-%d-%06d', $prefix, now()->year, $count);
+        $year = Folio::year();
+
+        return sprintf('%s-%d-%06d', $prefix, $year, Folio::next("constancia:$year"));
     }
 
     /**

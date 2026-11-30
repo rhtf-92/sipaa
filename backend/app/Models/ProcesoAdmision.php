@@ -78,7 +78,10 @@ class ProcesoAdmision extends Model
 
     public function scopeEnInscripciones($query)
     {
-        return $query->where('estado', 'Inscripciones');
+        $today = now('America/Lima')->toDateString();
+
+        return $query->where('activo', true)->where('estado', 'Inscripciones')
+            ->where('fecha_inicio_inscripcion', '<=', $today)->where('fecha_fin_inscripcion', '>=', $today);
     }
 
     /**
@@ -90,8 +93,8 @@ class ProcesoAdmision extends Model
             return false;
         }
 
-        $hoy = now()->toDateString();
-        return $this->estado === 'Inscripciones'
+        $hoy = now('America/Lima')->toDateString();
+        return $this->activo && $this->estado === 'Inscripciones'
             && $hoy >= $this->fecha_inicio_inscripcion->toDateString()
             && $hoy <= $this->fecha_fin_inscripcion->toDateString();
     }

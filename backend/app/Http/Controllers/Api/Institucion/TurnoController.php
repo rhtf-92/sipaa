@@ -19,11 +19,19 @@ class TurnoController extends Controller
     {
         $query = Turno::query();
 
+        if ($request->is('api/public/*')) {
+            $query->where('activo', true);
+        }
+
         if ($request->has('activo')) {
             $query->where('activo', $request->boolean('activo'));
         }
 
-        $query->orderBy($request->input('sort_by', 'hora_inicio'), $request->input('sort_dir', 'asc'));
+        if ($request->filled('search')) {
+            $query->where('nombre', 'ilike', '%'.$request->input('search').'%');
+        }
+
+        $this->sortQuery($query, $request, 'hora_inicio', 'asc');
 
         return TurnoResource::collection($query->paginate($request->input('per_page', 15)));
     }

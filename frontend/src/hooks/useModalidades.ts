@@ -48,7 +48,7 @@ export function useCreateModalidad() {
             return response.data.data;
         },
         onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: [QUERY_KEY] });
+            void queryClient.invalidateQueries({ queryKey: [QUERY_KEY] });
         },
     });
 }
@@ -62,7 +62,7 @@ export function useUpdateModalidad() {
             return response.data.data;
         },
         onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: [QUERY_KEY] });
+            void queryClient.invalidateQueries({ queryKey: [QUERY_KEY] });
         },
     });
 }
@@ -75,7 +75,7 @@ export function useDeleteModalidad() {
             await api.delete(`/admision/modalidades/${id}`);
         },
         onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: [QUERY_KEY] });
+            void queryClient.invalidateQueries({ queryKey: [QUERY_KEY] });
         },
     });
 }

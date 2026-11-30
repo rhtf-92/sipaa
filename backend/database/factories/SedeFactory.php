@@ -16,7 +16,6 @@ class SedeFactory extends Factory
             'nombre' => 'Sede ' . fake()->city(),
             'direccion' => fake()->address(),
             'telefono' => fake()->numerify('#######'),
-            'email' => fake()->companyEmail(),
             'activo' => true,
         ];
     }

@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Planificacion;
 
+use App\Models\User;
 use Illuminate\Foundation\Http\FormRequest;
 
 class DocenteRequest extends FormRequest
@@ -13,10 +14,16 @@ class DocenteRequest extends FormRequest
 
     public function rules(): array
     {
-        $docenteId = $this->route('docente');
+        $docenteId = $this->route('docente')?->getKey();
 
         return [
-            'user_id' => 'required|exists:users,id|unique:docentes,user_id,' . $docenteId,
+            'user_id' => ['required', 'integer', 'exists:users,id', 'unique:docentes,user_id,' . $docenteId,
+                function ($attribute, $value, $fail) {
+                    if (!User::role('Docente')->whereKey($value)->exists()) {
+                        $fail('La cuenta debe tener el rol Docente.');
+                    }
+                },
+            ],
             'codigo' => 'required|string|max:50|unique:docentes,codigo,' . $docenteId,
             'especialidad' => 'nullable|string|max:255',
             'grado_academico' => 'nullable|string|in:Bachiller,Licenciado,Magister,Doctor',

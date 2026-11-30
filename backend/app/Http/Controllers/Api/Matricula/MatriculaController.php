@@ -9,6 +9,12 @@ use App\Models\DetalleMatricula;
 use App\Models\Estudiante;
 use App\Models\Matricula;
 use App\Models\PeriodoLectivo;
+use App\Models\PeriodoClase;
+use App\Models\UnidadDidactica;
+use App\Models\HorarioAcademico;
+use App\Models\NotaFinal;
+use App\Support\AcademicPeriod;
+use App\Support\EvaluationRoster;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -62,7 +68,7 @@ class MatriculaController extends Controller
         }
 
         $query->withCount('detalles');
-        $query->orderBy($request->input('sort_by', 'fecha_matricula'), $request->input('sort_dir', 'desc'));
+        $this->sortQuery($query, $request, 'fecha_matricula', 'desc');
 
         return MatriculaResource::collection($query->paginate($request->input('per_page', 15)));
     }
@@ -117,6 +123,9 @@ class MatriculaController extends Controller
     {
         return DB::transaction(function () use ($request) {
             $data = $request->validated();
+            $estudiante = Estudiante::query()->lockForUpdate()->findOrFail($data['estudiante_id']);
+            abort_unless($estudiante->activo && $estudiante->estado === 'Activo', 422, 'El estudiante no está activo.');
+            $this->requireOpen($data['periodo_lectivo_id'], $data['periodo_clase_id'] ?? null, $estudiante->programa_estudio_id, $data['ciclo'], $data['seccion'] ?? 'A');
 
             // Verificar si ya existe matrícula para este estudiante en este periodo
             $existe = Matricula::where('estudiante_id', $data['estudiante_id'])
@@ -135,26 +144,21 @@ class MatriculaController extends Controller
                 $data['estudiante_id']
             );
 
-            $matricula = Matricula::create($data);
+            $matricula = Matricula::create($data)->refresh();
 
             // Crear detalles si vienen incluidos
             if (isset($data['unidades_didacticas']) && is_array($data['unidades_didacticas'])) {
                 foreach ($data['unidades_didacticas'] as $unidad) {
-                    DetalleMatricula::create([
-                        'matricula_id' => $matricula->id,
-                        'unidad_didactica_id' => $unidad['unidad_didactica_id'],
-                        'horario_academico_id' => $unidad['horario_academico_id'] ?? null,
-                        'numero_vez' => 1,
-                        'estado' => 'Matriculado',
-                    ]);
+                    $this->addUnit($matricula, $unidad['unidad_didactica_id'], $unidad['horario_academico_id'] ?? null);
                 }
             }
 
             // Actualizar ciclo actual del estudiante
-            $estudiante = Estudiante::find($data['estudiante_id']);
-            if ($estudiante && $data['ciclo'] > $estudiante->ciclo_actual) {
+            if ($data['ciclo'] > $estudiante->ciclo_actual) {
                 $estudiante->update(['ciclo_actual' => $data['ciclo']]);
             }
+
+            AcademicPeriod::record('matricula.registrar', $matricula->id);
 
             return response()->json([
                 'message' => 'Matrícula registrada exitosamente.',
@@ -184,7 +188,19 @@ class MatriculaController extends Controller
 
     public function update(MatriculaRequest $request, Matricula $matricula): JsonResponse
     {
-        $matricula->update($request->validated());
+        $matricula = $this->writeEnrollment($matricula, function (Matricula $enrollment) use ($request) {
+            $data = $request->validated();
+            foreach (['estudiante_id', 'periodo_lectivo_id', 'periodo_clase_id', 'turno_id', 'ciclo', 'seccion', 'estado'] as $field) {
+                abort_if(array_key_exists($field, $data) && $data[$field] != $enrollment->{$field}, 422, 'Use la operación específica para cambiar el estado. La asignación de la matrícula es inmutable.');
+            }
+            abort_if(!empty($data['unidades_didacticas']), 422, 'Use la operación para agregar unidades.');
+            $activating = !$enrollment->activo && ($data['activo'] ?? false);
+            $enrollment->update($data);
+            if ($activating) {
+                $this->synchronizeEvaluationRoster($enrollment);
+            }
+            AcademicPeriod::record('matricula.editar', $enrollment->id);
+        });
 
         return response()->json([
             'message' => 'Matrícula actualizada exitosamente.',
@@ -207,24 +223,10 @@ class MatriculaController extends Controller
             'horario_academico_id' => 'nullable|exists:horarios_academicos,id',
         ]);
 
-        // Verificar si ya está matriculado en esa unidad
-        $existe = $matricula->detalles()
-            ->where('unidad_didactica_id', $request->input('unidad_didactica_id'))
-            ->exists();
-
-        if ($existe) {
-            return response()->json([
-                'message' => 'El estudiante ya está matriculado en esta unidad didáctica.',
-            ], 422);
-        }
-
-        $detalle = DetalleMatricula::create([
-            'matricula_id' => $matricula->id,
-            'unidad_didactica_id' => $request->input('unidad_didactica_id'),
-            'horario_academico_id' => $request->input('horario_academico_id'),
-            'numero_vez' => 1,
-            'estado' => 'Matriculado',
-        ]);
+        $matricula = $this->writeEnrollment($matricula, function (Matricula $enrollment) use ($request) {
+            $this->addUnit($enrollment, $request->input('unidad_didactica_id'), $request->input('horario_academico_id'));
+            AcademicPeriod::record('matricula.agregar_unidad', $enrollment->id);
+        });
 
         return response()->json([
             'message' => 'Unidad didáctica agregada exitosamente.',
@@ -241,15 +243,12 @@ class MatriculaController extends Controller
             'detalle_id' => 'required|exists:detalle_matriculas,id',
         ]);
 
-        $detalle = $matricula->detalles()->find($request->input('detalle_id'));
-
-        if (!$detalle) {
-            return response()->json([
-                'message' => 'El detalle no pertenece a esta matrícula.',
-            ], 422);
-        }
-
-        $detalle->update(['estado' => 'Retirado']);
+        $matricula = $this->writeEnrollment($matricula, function (Matricula $enrollment) use ($request) {
+            $detalle = $enrollment->detalles()->findOrFail($request->input('detalle_id'));
+            abort_if(NotaFinal::where(['matricula_id' => $enrollment->id, 'unidad_didactica_id' => $detalle->unidad_didactica_id, 'cerrado' => true])->exists(), 409, 'La unidad tiene notas finales cerradas.');
+            $detalle->update(['estado' => 'Retirado']);
+            AcademicPeriod::record('matricula.retirar_unidad', $enrollment->id);
+        });
 
         return response()->json([
             'message' => 'Unidad didáctica retirada exitosamente.',
@@ -267,10 +266,18 @@ class MatriculaController extends Controller
             'observaciones' => 'nullable|string',
         ]);
 
-        $matricula->update([
-            'estado' => $request->input('estado'),
-            'observaciones' => $request->input('observaciones'),
-        ]);
+        $matricula = $this->writeEnrollment($matricula, function (Matricula $enrollment) use ($request) {
+            $state = $request->input('estado');
+            if ($state === $enrollment->estado) {
+                return;
+            }
+            abort_if($enrollment->estado === 'Anulado' || NotaFinal::where('matricula_id', $enrollment->id)->where('cerrado', true)->exists(), 409, 'La matrícula no admite este cambio de estado.');
+            $enrollment->update($request->only(['estado', 'observaciones']));
+            if ($state === 'Matriculado') {
+                $this->synchronizeEvaluationRoster($enrollment);
+            }
+            AcademicPeriod::record('matricula.estado', $enrollment->id, ['estado' => $state]);
+        });
 
         return response()->json([
             'message' => 'Estado de la matrícula actualizado a: ' . $request->input('estado'),
@@ -280,17 +287,70 @@ class MatriculaController extends Controller
 
     public function destroy(Matricula $matricula): JsonResponse
     {
-        if ($matricula->estado === 'Matriculado') {
-            return response()->json([
-                'message' => 'No se puede eliminar una matrícula con estado Matriculado. Primero anúlela.',
-            ], 422);
-        }
-
-        $matricula->detalles()->delete();
-        $matricula->delete();
+        $this->writeEnrollment($matricula, function (Matricula $enrollment) {
+            abort_if($enrollment->estado === 'Matriculado' || NotaFinal::where('matricula_id', $enrollment->id)->exists(), 409, 'La matrícula conserva resultados académicos o permanece activa.');
+            $enrollment->delete();
+            AcademicPeriod::record('matricula.eliminar', $enrollment->id);
+        });
 
         return response()->json([
             'message' => 'Matrícula eliminada exitosamente.',
         ]);
+    }
+
+    private function requireOpen(int $yearPeriod, ?int $classPeriod, int $program, int $cycle, string $section): void
+    {
+        $periods = PeriodoClase::where('periodo_lectivo_id', $yearPeriod)
+            ->when($classPeriod, fn ($q) => $q->whereKey($classPeriod))
+            ->orderBy('id')->lockForUpdate()->pluck('id');
+        abort_if($classPeriod && $periods->isEmpty(), 422, 'El periodo de clase no pertenece al periodo lectivo.');
+        foreach ($periods as $period) {
+            AcademicPeriod::requireOpen($period, $program, $cycle, $section);
+        }
+    }
+
+    private function writeEnrollment(Matricula $enrollment, \Closure $operation): Matricula
+    {
+        return DB::transaction(function () use ($enrollment, $operation) {
+            $this->requireOpen($enrollment->periodo_lectivo_id, $enrollment->periodo_clase_id, $enrollment->estudiante->programa_estudio_id, $enrollment->ciclo, $enrollment->seccion);
+            $enrollment = Matricula::query()->lockForUpdate()->findOrFail($enrollment->id);
+            $operation($enrollment);
+
+            return $enrollment;
+        });
+    }
+
+    private function addUnit(Matricula $enrollment, int $unitId, ?int $scheduleId): void
+    {
+        abort_if($enrollment->estado === 'Anulado', 409, 'La matrícula está anulada.');
+        $unit = UnidadDidactica::with('planEstudio')->findOrFail($unitId);
+        abort_unless($unit->activo && $unit->planEstudio->activo
+            && $unit->planEstudio->programa_estudio_id == $enrollment->estudiante->programa_estudio_id,
+            422, 'La unidad no pertenece a un plan activo del programa.');
+        if ($scheduleId) {
+            $schedule = HorarioAcademico::with('periodoClase')->lockForUpdate()->findOrFail($scheduleId);
+            abort_unless($schedule->activo && $schedule->unidad_didactica_id == $unitId
+                && $schedule->periodoClase->periodo_lectivo_id == $enrollment->periodo_lectivo_id
+                && (!$enrollment->periodo_clase_id || $schedule->periodo_clase_id == $enrollment->periodo_clase_id)
+                && $schedule->turno_id == $enrollment->turno_id && $schedule->seccion === $enrollment->seccion
+                && $schedule->ciclo == $unit->ciclo, 422, 'El horario no corresponde al grupo de la matrícula.');
+            $registered = DetalleMatricula::where('horario_academico_id', $scheduleId)->where('estado', '!=', 'Retirado')->count();
+            abort_if($registered >= $schedule->capacidad_maxima, 422, 'El horario alcanzó su capacidad.');
+        }
+        abort_if($enrollment->detalles()->where('unidad_didactica_id', $unitId)->exists(), 409, 'La unidad ya pertenece a la matrícula.');
+        $detail = $enrollment->detalles()->create([
+            'unidad_didactica_id' => $unitId,
+            'horario_academico_id' => $scheduleId,
+            'numero_vez' => 1,
+            'estado' => 'Matriculado',
+        ]);
+        EvaluationRoster::synchronize($detail->setRelation('matricula', $enrollment));
+    }
+
+    private function synchronizeEvaluationRoster(Matricula $enrollment): void
+    {
+        foreach ($enrollment->detalles()->where('estado', 'Matriculado')->lazyById() as $detail) {
+            EvaluationRoster::synchronize($detail->setRelation('matricula', $enrollment));
+        }
     }
 }

@@ -33,7 +33,7 @@ class PeriodoClaseController extends Controller
         }
 
         $query->withCount('horariosAcademicos');
-        $query->orderBy($request->input('sort_by', 'numero_orden'), $request->input('sort_dir', 'asc'));
+        $this->sortQuery($query, $request, 'numero_orden', 'asc');
 
         return PeriodoClaseResource::collection($query->paginate($request->input('per_page', 15)));
     }

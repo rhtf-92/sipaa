@@ -148,7 +148,7 @@ export function PeriodosPage() {
                         <Pencil size={16} />
                     </button>
                     <button
-                        onClick={(e) => { e.stopPropagation(); handleDelete(periodo.id); }}
+                        onClick={(e) => { e.stopPropagation(); void handleDelete(periodo.id); }}
                         className="p-1 text-red-600 hover:bg-red-50 rounded"
                     >
                         <Trash2 size={16} />

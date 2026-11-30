@@ -20,6 +20,10 @@ class SedeController extends Controller
         $query = Sede::query();
 
         // Filtro por estado activo
+        if ($request->is('api/public/*')) {
+            $query->where('activo', true);
+        }
+
         if ($request->has('activo')) {
             $query->where('activo', $request->boolean('activo'));
         }
@@ -37,9 +41,7 @@ class SedeController extends Controller
         $query->withCount('ambientes');
 
         // Ordenamiento
-        $sortBy = $request->input('sort_by', 'nombre');
-        $sortDir = $request->input('sort_dir', 'asc');
-        $query->orderBy($sortBy, $sortDir);
+        $this->sortQuery($query, $request, 'nombre', 'asc', 'sort_dir');
 
         // Paginación
         $perPage = $request->input('per_page', 15);

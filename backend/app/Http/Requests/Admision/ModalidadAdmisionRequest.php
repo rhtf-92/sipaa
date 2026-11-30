@@ -13,7 +13,7 @@ class ModalidadAdmisionRequest extends FormRequest
 
     public function rules(): array
     {
-        $modalidadId = $this->route('modalidad');
+        $modalidadId = $this->route('modalidad')?->getKey();
 
         return [
             'nombre' => 'required|string|max:100',

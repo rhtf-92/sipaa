@@ -1,5 +1,4 @@
-import type { ReactNode } from 'react';
-import { useEffect } from 'react';
+import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { cn } from '../../lib/utils';
 
@@ -19,53 +18,46 @@ const sizes = {
 };
 
 export function Modal({ isOpen, onClose, title, children, size = 'md' }: ModalProps) {
+    const dialog = useRef<HTMLDialogElement>(null);
+    const labelId = useId();
+
     useEffect(() => {
-        if (isOpen) {
-            document.body.style.overflow = 'hidden';
-        } else {
-            document.body.style.overflow = 'unset';
-        }
+        const element = dialog.current;
+        if (!isOpen || !element) return;
+        const previousFocus = document.activeElement;
+        const overflow = document.body.style.overflow;
+        element.showModal();
+        document.body.style.overflow = 'hidden';
 
         return () => {
-            document.body.style.overflow = 'unset';
+            element.close();
+            document.body.style.overflow = overflow;
+            if (previousFocus instanceof HTMLElement) previousFocus.focus();
         };
     }, [isOpen]);
 
-    if (!isOpen) return null;
-
     return (
-        <div className="fixed inset-0 z-50 overflow-y-auto">
-            <div className="flex min-h-full items-center justify-center p-4">
-                {/* Backdrop */}
-                <div
-                    className="fixed inset-0 bg-black/50 transition-opacity"
-                    onClick={onClose}
-                />
-
-                {/* Modal */}
-                <div
-                    className={cn(
-                        'relative w-full bg-white rounded-xl shadow-xl transform transition-all',
-                        sizes[size]
-                    )}
-                >
-                    {/* Header */}
-                    <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200">
-                        <h3 className="text-lg font-semibold text-gray-900">{title}</h3>
-                        <button
-                            onClick={onClose}
-                            className="p-1 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
-                        >
-                            <X size={20} />
-                        </button>
-                    </div>
-
-                    {/* Content */}
-                    <div className="px-6 py-4">
-                        {children}
-                    </div>
+        <dialog
+            ref={dialog}
+            aria-labelledby={labelId}
+            onCancel={(event) => { event.preventDefault(); onClose(); }}
+            onClick={(event) => {
+                if (event.target === event.currentTarget) {
+                    const rect = event.currentTarget.getBoundingClientRect();
+                    if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) onClose();
+                }
+            }}
+            className={cn('m-auto w-[calc(100%-2rem)] rounded-xl bg-white shadow-xl backdrop:bg-black/50', sizes[size])}
+        >
+            {isOpen && <>
+                <div className="flex items-center justify-between border-b border-gray-200 px-6 py-4">
+                    <h3 id={labelId} className="text-lg font-semibold text-gray-900">{title}</h3>
+                    <button type="button" onClick={onClose} aria-label="Cerrar diálogo" className="rounded-lg p-1 hover:bg-gray-100">
+                        <X size={20} />
+                    </button>
                 </div>
-            </div>
-        </div>
+                <div className="px-6 py-4">{children}</div>
+            </>}
+        </dialog>
     );
 }

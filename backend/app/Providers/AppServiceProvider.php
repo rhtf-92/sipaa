@@ -2,65 +2,27 @@
 
 namespace App\Providers;
 
-use Illuminate\Support\ServiceProvider;
+use App\Models\Asistencia;
+use App\Models\Estudiante;
+use App\Models\Docente;
+use App\Models\Evaluacion;
+use App\Models\HorarioAcademico;
+use App\Models\Matricula;
+use App\Models\Nota;
+use App\Models\NotaFinal;
+use App\Models\User;
+use App\Support\AcademicScope;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Facades\Schema;
-use Illuminate\Support\Facades\Log;
-use Spatie\Permission\Models\Permission;
+use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
 {
-    /**
-     * Register any application services.
-     */
-    public function register(): void
-    {
-        //
-    }
-
-    /**
-     * Bootstrap any application services.
-     */
     public function boot(): void
     {
-        // Dar Super Admin acceso total a todos los gates (debe ir primero)
-        Gate::before(function ($user, $ability) {
-            if (!$user) {
-                return null;
-            }
-            if ($user->hasRole('Super Administrador')) {
-                return true;
-            }
-            return null;
-        });
-
-        // Registrar Gates implícitos para todos los permisos de Spatie
-        $this->registerPermissionGates();
-    }
-
-    /**
-     * Registrar Gates dinámicos para los permisos de Spatie.
-     */
-    private function registerPermissionGates(): void
-    {
-        try {
-            // Verificar que la tabla exista antes de consultar
-            if (!Schema::hasTable('permissions')) {
-                return;
-            }
-
-            $permissions = Permission::all();
-            foreach ($permissions as $permission) {
-                Gate::define($permission->name, function ($user) use ($permission) {
-                    if (!$user) {
-                        return false;
-                    }
-                    return $user->hasPermissionTo($permission);
-                });
-            }
-        } catch (\Exception $e) {
-            // Silenciar errores durante migraciones
-            Log::warning('Error registrando Gates: ' . $e->getMessage());
+        foreach ([Asistencia::class, Docente::class, Estudiante::class, Evaluacion::class, HorarioAcademico::class, Matricula::class, Nota::class, NotaFinal::class] as $model) {
+            $model::addGlobalScope(new AcademicScope);
         }
+
+        Gate::before(static fn (User $user): ?bool => $user->hasRole('Super Administrador') ? true : null);
     }
 }

@@ -21,6 +21,10 @@ class AdmisionSeeder extends Seeder
 {
     public function run(): void
     {
+        if (!app()->environment('local', 'testing')) {
+            throw new \LogicException('Este seeder contiene datos de demostración.');
+        }
+
         // Crear Modalidades de Admisión
         $modalidades = [
             [

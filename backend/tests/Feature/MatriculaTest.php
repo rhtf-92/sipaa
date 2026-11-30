@@ -25,15 +25,16 @@ class MatriculaTest extends TestCase
         $this->seed(\Database\Seeders\RolePermissionSeeder::class);
     }
 
-    /** @test */
+    #[\PHPUnit\Framework\Attributes\Test]
     public function puede_generar_codigo_matricula()
     {
-        $codigo = Matricula::generarCodigo();
+        $periodo = PeriodoLectivo::factory()->create();
+        $codigo = Matricula::generarCodigo($periodo->id, 1);
 
-        $this->assertMatchesRegularExpression('/^MAT-\d{4}-\d{6}$/', $codigo);
+        $this->assertMatchesRegularExpression('/^MAT\d{10}$/', $codigo);
     }
 
-    /** @test */
+    #[\PHPUnit\Framework\Attributes\Test]
     public function puede_crear_matricula_con_detalles()
     {
         $user = User::factory()->create();
@@ -53,7 +54,7 @@ class MatriculaTest extends TestCase
             'estudiante_id' => $estudiante->id,
             'periodo_lectivo_id' => $periodo->id,
             'turno_id' => $turno->id,
-            'codigo_matricula' => Matricula::generarCodigo(),
+            'codigo_matricula' => Matricula::generarCodigo($periodo->id, $estudiante->id),
             'ciclo' => 1,
             'seccion' => 'A',
             'tipo' => 'Regular',
@@ -68,7 +69,7 @@ class MatriculaTest extends TestCase
         ]);
     }
 
-    /** @test */
+    #[\PHPUnit\Framework\Attributes\Test]
     public function scope_estado_funciona_correctamente()
     {
         $user = User::factory()->create();
@@ -93,7 +94,7 @@ class MatriculaTest extends TestCase
 
         Matricula::factory()->create([
             'estudiante_id' => $estudiante->id,
-            'periodo_lectivo_id' => $periodo->id,
+            'periodo_lectivo_id' => PeriodoLectivo::factory()->create()->id,
             'turno_id' => $turno->id,
             'estado' => 'Anulado',
         ]);

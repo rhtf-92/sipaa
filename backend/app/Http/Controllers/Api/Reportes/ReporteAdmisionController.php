@@ -24,29 +24,23 @@ class ReporteAdmisionController extends Controller
             $query->where('proceso_admision_id', $procesoId);
         }
 
-        $postulantes = $query->get();
+        $states = (clone $query)->groupBy('estado')->selectRaw('estado, COUNT(*) AS total')->pluck('total', 'estado');
+        $channels = (clone $query)->groupBy('canal_registro')->selectRaw('canal_registro, COUNT(*) AS total')->pluck('total', 'canal_registro');
+        $sexes = (clone $query)->groupBy('sexo')->selectRaw('sexo, COUNT(*) AS total')->pluck('total', 'sexo');
 
-        return response()->json([
-            'data' => [
-                'total_postulantes' => $postulantes->count(),
-                'por_estado' => [
-                    'inscritos' => $postulantes->where('estado', 'Inscrito')->count(),
-                    'evaluados' => $postulantes->where('estado', 'Evaluado')->count(),
-                    'aprobados' => $postulantes->where('estado', 'Aprobado')->count(),
-                    'desaprobados' => $postulantes->where('estado', 'Desaprobado')->count(),
-                    'ingresantes' => $postulantes->where('estado', 'Ingresante')->count(),
-                    'anulados' => $postulantes->where('estado', 'Anulado')->count(),
-                ],
-                'por_canal' => [
-                    'web' => $postulantes->where('canal_inscripcion', 'Web')->count(),
-                    'presencial' => $postulantes->where('canal_inscripcion', 'Presencial')->count(),
-                ],
-                'por_sexo' => [
-                    'masculino' => $postulantes->where('sexo', 'M')->count(),
-                    'femenino' => $postulantes->where('sexo', 'F')->count(),
-                ],
+        return response()->json(['data' => [
+            'total_postulantes' => $states->sum(),
+            'por_estado' => [
+                'inscritos' => $states['Inscrito'] ?? 0,
+                'evaluados' => $states['Evaluado'] ?? 0,
+                'aprobados' => $states['Aprobado'] ?? 0,
+                'desaprobados' => $states['Desaprobado'] ?? 0,
+                'ingresantes' => $states['Ingresante'] ?? 0,
+                'anulados' => $states['Anulado'] ?? 0,
             ],
-        ]);
+            'por_canal' => ['web' => $channels['Web'] ?? 0, 'presencial' => $channels['Presencial'] ?? 0],
+            'por_sexo' => ['masculino' => $sexes['M'] ?? 0, 'femenino' => $sexes['F'] ?? 0],
+        ]]);
     }
 
     /**

@@ -12,6 +12,8 @@ class EstudianteResource extends JsonResource
 {
     public function toArray(Request $request): array
     {
+        $showPersonalDetails = $request->attributes->get('academic_access') !== 'docente';
+
         return [
             'id' => $this->id,
             'user_id' => $this->user_id,
@@ -21,27 +23,27 @@ class EstudianteResource extends JsonResource
             'postulante_id' => $this->postulante_id,
             'codigo' => $this->codigo,
             // Datos personales
-            'numero_documento' => $this->numero_documento,
-            'tipo_documento' => $this->tipo_documento,
+            'numero_documento' => $this->when($showPersonalDetails, fn () => $this->numero_documento),
+            'tipo_documento' => $this->when($showPersonalDetails, fn () => $this->tipo_documento),
             'apellido_paterno' => $this->apellido_paterno,
             'apellido_materno' => $this->apellido_materno,
             'nombres' => $this->nombres,
             'nombre_completo' => $this->nombre_completo,
-            'fecha_nacimiento' => $this->fecha_nacimiento?->format('Y-m-d'),
+            'fecha_nacimiento' => $this->when($showPersonalDetails, fn () => $this->fecha_nacimiento?->format('Y-m-d')),
             'sexo' => $this->sexo,
-            'email' => $this->email,
-            'telefono' => $this->telefono,
-            'direccion' => $this->direccion,
-            'distrito' => $this->distrito,
-            'provincia' => $this->provincia,
-            'departamento' => $this->departamento,
+            'email' => $this->when($showPersonalDetails, fn () => $this->email),
+            'telefono' => $this->when($showPersonalDetails, fn () => $this->telefono),
+            'direccion' => $this->when($showPersonalDetails, fn () => $this->direccion),
+            'distrito' => $this->when($showPersonalDetails, fn () => $this->distrito),
+            'provincia' => $this->when($showPersonalDetails, fn () => $this->provincia),
+            'departamento' => $this->when($showPersonalDetails, fn () => $this->departamento),
             // Datos académicos
             'ciclo_actual' => $this->ciclo_actual,
             'seccion' => $this->seccion,
             'fecha_ingreso' => $this->fecha_ingreso?->format('Y-m-d'),
             'anio_ingreso' => $this->anio_ingreso,
             'estado' => $this->estado,
-            'observaciones' => $this->observaciones,
+            'observaciones' => $this->when($showPersonalDetails, fn () => $this->observaciones),
             'activo' => $this->activo,
             // Relaciones
             'programa_estudio' => new ProgramaEstudioResource($this->whenLoaded('programaEstudio')),

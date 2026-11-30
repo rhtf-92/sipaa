@@ -20,7 +20,7 @@ class SedeResource extends JsonResource
             'codigo' => $this->codigo,
             'direccion' => $this->direccion,
             'telefono' => $this->telefono,
-            'responsable' => $this->responsable,
+            'responsable' => $this->when(!$request->is('api/public/*'), $this->responsable),
             'activo' => $this->activo,
             'ambientes_count' => $this->whenCounted('ambientes'),
             'ambientes' => AmbienteResource::collection($this->whenLoaded('ambientes')),

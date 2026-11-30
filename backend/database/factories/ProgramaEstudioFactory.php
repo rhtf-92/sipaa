@@ -23,10 +23,7 @@ class ProgramaEstudioFactory extends Factory
         return [
             'codigo' => fake()->unique()->lexify('???'),
             'nombre' => $nombre,
-            'descripcion' => 'Programa de estudios en ' . $nombre,
-            'duracion_semestres' => 6,
-            'grado_academico' => 'Técnico',
-            'titulo_otorgado' => 'Profesional Técnico en ' . $nombre,
+            'nivel_formativo' => 'Profesional Técnico',
             'resolucion_autorizacion' => 'R.D. N° ' . fake()->numberBetween(100, 999) . '-2020',
             'activo' => true,
         ];

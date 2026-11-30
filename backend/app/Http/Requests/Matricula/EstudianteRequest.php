@@ -13,7 +13,7 @@ class EstudianteRequest extends FormRequest
 
     public function rules(): array
     {
-        $estudianteId = $this->route('estudiante');
+        $estudianteId = $this->route('estudiante')?->getKey();
 
         return [
             'programa_estudio_id' => 'required|exists:programas_estudio,id',

@@ -14,6 +14,10 @@ class UserSeeder extends Seeder
      */
     public function run(): void
     {
+        if (!app()->environment('local', 'testing')) {
+            throw new \LogicException('Este seeder contiene datos de demostración.');
+        }
+
         $this->command->info('Creando usuarios de prueba...');
 
         // ===== SUPER ADMINISTRADOR =====

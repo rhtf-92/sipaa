@@ -6,12 +6,24 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Planificacion\DocenteRequest;
 use App\Http\Resources\Planificacion\DocenteResource;
 use App\Models\Docente;
+use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 
 class DocenteController extends Controller
 {
+    public function cuentas(Request $request): JsonResponse
+    {
+        abort_unless($request->user()->can('crear_docentes') || $request->user()->can('editar_docentes'), 403);
+        $accounts = User::role('Docente')->select('id', 'name')
+            ->when($request->filled('search'), fn ($query) => $query->where('name', 'ilike', '%'.$request->input('search').'%'))
+            ->orderBy('name')->orderBy('id')
+            ->paginate($request->integer('per_page', 20));
+
+        return response()->json($accounts);
+    }
+
     public function index(Request $request): AnonymousResourceCollection
     {
         $query = Docente::with('user');
@@ -37,7 +49,7 @@ class DocenteController extends Controller
         }
 
         $query->withCount('horariosAcademicos');
-        $query->orderBy($request->input('sort_by', 'codigo'), $request->input('sort_dir', 'asc'));
+        $this->sortQuery($query, $request, 'codigo', 'asc');
 
         return DocenteResource::collection($query->paginate($request->input('per_page', 15)));
     }
