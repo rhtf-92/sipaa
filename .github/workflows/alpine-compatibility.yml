@@ -1,0 +1,131 @@
+name: Compatibilidad de imágenes Alpine
+
+on:
+  push:
+    branches: ["remediacion/piloto-sipaa"]
+    paths: [".github/workflows/alpine-compatibility.yml", "deploy/php.Dockerfile", "deploy/postgres.Dockerfile"]
+
+permissions:
+  contents: read
+
+jobs:
+  alpine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TRIVY_DB_REPOSITORY: ghcr.io/aquasecurity/trivy-db:2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build comparison images
+        id: build
+        run: |
+          docker build -f deploy/php.Dockerfile -t sipaa-php:debian-comparison .
+          docker build -f deploy/postgres.Dockerfile -t sipaa-postgres:debian-comparison .
+          docker build -t sipaa-php:alpine-comparison -f - . <<'DOCKERFILE'
+          FROM sipaa-php:debian-comparison AS application
+          FROM php:8.6.0-fpm-alpine3.24@sha256:31d659619113bbf45ca69dfb04c7220f095c2b814d58ea373204aaa237eeb2a1
+          RUN apk upgrade --no-cache \
+              && apk add --no-cache libpq libzip oniguruma \
+              && apk add --no-cache --virtual .sipaa-build $PHPIZE_DEPS libpq-dev libzip-dev oniguruma-dev \
+              && docker-php-ext-install -j"$(nproc)" mbstring pdo_pgsql zip \
+              && apk del .sipaa-build
+          COPY --from=application --chown=www-data:www-data /app/ /app/
+          COPY --from=application /usr/local/bin/sipaa-entrypoint /usr/local/bin/sipaa-entrypoint
+          WORKDIR /app
+          ENV APP_ENV=production APP_DEBUG=false
+          USER www-data
+          ENTRYPOINT ["/usr/local/bin/sipaa-entrypoint"]
+          CMD ["php-fpm"]
+          DOCKERFILE
+          docker build -t sipaa-postgres:alpine-comparison -f - . <<'DOCKERFILE'
+          FROM sipaa-postgres:debian-comparison AS tools
+          FROM postgres:19.0-alpine3.24@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f
+          RUN apk upgrade --no-cache
+          COPY --from=tools /usr/local/bin/gosu /usr/local/bin/gosu
+          RUN gosu --version && gosu postgres true
+          DOCKERFILE
+      - name: Restore the synthetic PostgreSQL database and check PHP-FPM
+        shell: bash
+        run: |
+          temporary=$(mktemp -d)
+          trap 'docker rm -f comparison-source comparison-target comparison-php >/dev/null 2>&1 || true;
+            docker network rm sipaa-comparison >/dev/null 2>&1 || true; rm -rf "$temporary"' EXIT
+          POSTGRES_PASSWORD=$(openssl rand -hex 24)
+          DB_PASSWORD=$(openssl rand -hex 24)
+          APP_KEY="base64:$(openssl rand -base64 32)"
+          export POSTGRES_PASSWORD DB_PASSWORD APP_KEY
+          printf '%s\n' "$DB_PASSWORD" > "$temporary/db_password"
+          chmod 0444 "$temporary/db_password"
+          docker network create sipaa-comparison >/dev/null
+
+          query() {
+            local server=$1
+            shift
+            PGPASSWORD="$DB_PASSWORD" docker exec -i -e PGPASSWORD "$server" \
+              psql -X -h 127.0.0.1 -U sipaa -d sipaa -v ON_ERROR_STOP=1 "$@"
+          }
+          start_db() {
+            local server=$1 image=$2
+            docker run -d --name "$server" --network sipaa-comparison \
+              -e POSTGRES_PASSWORD -e POSTGRES_DB=sipaa -e 'POSTGRES_INITDB_ARGS=--encoding=UTF8 --locale=C' \
+              -v "$temporary/db_password:/run/secrets/db_password:ro" \
+              -v "$PWD/deploy/init-db.sh:/docker-entrypoint-initdb.d/10-sipaa.sh:ro" "$image" >/dev/null
+            for attempt in $(seq 1 30); do
+              if query "$server" -Atqc 'SELECT 1' >/dev/null 2>&1; then return 0; fi
+              sleep 1
+            done
+            docker logs "$server" >&2
+            return 1
+          }
+          start_db comparison-source sipaa-postgres:debian-comparison
+          start_db comparison-target sipaa-postgres:alpine-comparison
+          app_env=(--network sipaa-comparison -e APP_KEY -e DB_PASSWORD -e DB_CONNECTION=pgsql -e DB_USERNAME=sipaa -e DB_DATABASE=sipaa)
+          docker run --rm "${app_env[@]}" -e DB_HOST=comparison-source sipaa-php:alpine-comparison php artisan migrate --force
+          docker run --rm "${app_env[@]}" -e DB_HOST=comparison-source sipaa-php:alpine-comparison php artisan db:seed --class=RolePermissionSeeder --force
+          query comparison-source <<'SQL'
+          CREATE TABLE compatibility_probe (label text, captured_at timestamptz);
+          INSERT INTO compatibility_probe VALUES
+            ('Álgebra', '2026-11-30T03:00:00Z'), ('zeta', '2026-11-30T04:00:00Z'), ('ñandú', '2026-12-01T03:00:00Z');
+          SQL
+          PGPASSWORD="$DB_PASSWORD" docker exec -e PGPASSWORD comparison-source \
+            pg_dump -h 127.0.0.1 -U sipaa -d sipaa --format=custom --no-owner --no-privileges |
+            PGPASSWORD="$DB_PASSWORD" docker exec -i -e PGPASSWORD comparison-target \
+              pg_restore -h 127.0.0.1 -U sipaa -d sipaa --exit-on-error --single-transaction --no-owner --no-privileges
+
+          report="SELECT current_setting('server_encoding'), current_setting('lc_collate');
+            SELECT string_agg(extname || '=' || extversion, ',' ORDER BY extname) FROM pg_extension;
+            SELECT count(*) FROM migrations;
+            SELECT count(*) FROM roles;
+            SELECT label, captured_at AT TIME ZONE 'America/Lima' FROM compatibility_probe ORDER BY label;"
+          query comparison-source -Atqc "$report" > "$temporary/source.txt"
+          query comparison-target -Atqc "$report" > "$temporary/target.txt"
+          diff -u "$temporary/source.txt" "$temporary/target.txt"
+          cat "$temporary/target.txt"
+
+          docker run -d "${app_env[@]}" -e DB_HOST=comparison-target --name comparison-php sipaa-php:alpine-comparison >/dev/null
+          for attempt in $(seq 1 15); do
+            if docker exec comparison-php php -r 'exit(@fsockopen("127.0.0.1", 9000) ? 0 : 1);'; then break; fi
+            sleep 1
+          done
+          docker exec comparison-php php -r 'exit(@fsockopen("127.0.0.1", 9000) && extension_loaded("mbstring") && extension_loaded("pdo_pgsql") && extension_loaded("zip") ? 0 : 1);'
+          docker exec comparison-php sipaa-entrypoint php artisan migrate:status --no-ansi
+      - name: Scan Alpine PHP image
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8 # v0.36.0
+        with:
+          image-ref: sipaa-php:alpine-comparison
+          version: v0.76.2
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+      - name: Scan Alpine PostgreSQL image
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8 # v0.36.0
+        with:
+          image-ref: sipaa-postgres:alpine-comparison
+          version: v0.76.2
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          exit-code: "1"
