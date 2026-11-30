@@ -22,7 +22,7 @@ if ! docker compose -f "$script_dir/compose.production.yml" exec -T php \
     result=1
 fi
 
-if [ ! -s "$backup_path" ]; then
+if [ ! -f "$backup_path" ] || [ ! -s "$backup_path" ]; then
     printf '%s\n' 'La última copia cifrada no está disponible.' >&2
     result=1
 else

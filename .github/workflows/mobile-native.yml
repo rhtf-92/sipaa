@@ -18,7 +18,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
             platform: android
           - os: macos-26
             platform: ios
@@ -93,11 +93,36 @@ jobs:
       - name: Android simulator launch
         if: matrix.platform == 'android'
         run: |
-          if [ -c /dev/kvm ]; then sudo chmod a+rw /dev/kvm; fi
-          echo no | avdmanager create avd -n sipaa-ci -k 'system-images;android-36;google_apis;x86_64'
-          emulator -avd sipaa-ci -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect > /tmp/sipaa-emulator.log 2>&1 &
-          timeout 240 adb wait-for-device
-          timeout 240 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'
+          acceleration=auto
+          if [ -c /dev/kvm ]; then
+            sudo chmod a+rw /dev/kvm
+          fi
+          if ! emulator -accel-check; then
+            acceleration=off
+          fi
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/sipaa-avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          avd_dir="$ANDROID_AVD_HOME/sipaa-ci.avd"
+          echo no | avdmanager create avd -n sipaa-ci -p "$avd_dir" -k 'system-images;android-36;google_apis;x86_64'
+          test -s "$avd_dir/config.ini"
+          if [ ! -s "$ANDROID_AVD_HOME/sipaa-ci.ini" ]; then
+            printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-36\n' "$avd_dir" > "$ANDROID_AVD_HOME/sipaa-ci.ini"
+          fi
+          emulator -list-avds | grep -qx sipaa-ci
+          adb start-server
+          emulator -avd sipaa-ci -port 5554 -accel "$acceleration" -gpu swiftshader \
+            -no-window -no-audio -no-boot-anim -no-snapshot > /tmp/sipaa-emulator.log 2>&1 &
+          emulator_pid=$!
+          trap 'tail -100 /tmp/sipaa-emulator.log; kill "$emulator_pid" 2>/dev/null || true' EXIT
+          timeout 480 bash -c '
+            while kill -0 "$1" 2>/dev/null; do
+              if adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d "\r" | grep -qx 1; then
+                exit 0
+              fi
+              sleep 3
+            done
+            exit 1
+          ' _ "$emulator_pid"
           adb install android/app/build/outputs/apk/release/app-release.apk
           adb shell am start -W -n org.sipaa.mobile/.MainActivity
           adb shell pidof org.sipaa.mobile
@@ -114,7 +139,9 @@ jobs:
           xcrun simctl install "$sim_id" /tmp/sipaa-ios/Build/Products/Release-iphonesimulator/SIPAA.app
           xcrun simctl launch "$sim_id" org.sipaa.mobile
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: matrix.platform == 'android'
+        if: always() && matrix.platform == 'android'
         with:
           name: sipaa-simulator-apk
-          path: mobile/android/app/build/outputs/apk/release/*.apk
+          path: |
+            mobile/android/app/build/outputs/apk/release/*.apk
+            /tmp/sipaa-emulator.log
