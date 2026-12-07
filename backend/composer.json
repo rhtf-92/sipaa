@@ -11,7 +11,7 @@
     "require": {
         "php": "~8.6.0",
         "ext-pdo": "*",
-        "laravel/framework": "13.44.1",
+        "laravel/framework": "13.45.0",
         "laravel/sanctum": "4.5.0",
         "spatie/laravel-permission": "8.5.1"
     },
