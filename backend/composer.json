@@ -23,7 +23,7 @@
         "laravel/tinker": "3.2.0",
         "mockery/mockery": "1.6.15",
         "nunomaduro/collision": "8.9.6",
-        "phpunit/phpunit": "13.5.2"
+        "phpunit/phpunit": "13.5.4"
     },
     "autoload": {
         "psr-4": {
