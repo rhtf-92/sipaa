@@ -14,9 +14,9 @@
         "concurrently": "10.0.7",
         "axios": "1.21.1",
         "concurrently": "10.1.0",
-        "laravel-vite-plugin": "3.2.1",
+        "laravel-vite-plugin": "3.2.2",
         "tailwindcss": "4.3.5",
-        "vite": "8.4.3"
+        "vite": "8.4.6"
     },
     "engines": {
         "node": "26.13.1",
