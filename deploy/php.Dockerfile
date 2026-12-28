@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 FROM composer:2.11.3@sha256:7300b1d7254fa3d1db0d6b30f006f7898fc768f28db6720607cb66e59566032f AS composer
 
-FROM php:8.6.0-fpm-trixie@sha256:df9ead21fc3a43c80587a5461db3b859b0f6e3effe5da33a22fc762d5d8a4364 AS base
+FROM php:8.6.1-fpm-trixie@sha256:cc26e15a96c62e9851b836c8f4ebf275092f6c0ae7205b0b768dbb281396b7e7 AS base
 WORKDIR /app
 RUN --mount=type=secret,id=proxy_ca \
     set -eux; \
